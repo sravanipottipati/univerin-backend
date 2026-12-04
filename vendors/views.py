@@ -70,7 +70,7 @@ class NearbyShopsView(APIView):
         except (ValueError, TypeError):
             buyer_radius = 10.0
 
-        shops = Vendor.objects.filter(status='approved')
+        shops = Vendor.objects.filter(status='approved', is_visible=True)
         # Swiggy style — if GPS available, skip town filter
         has_gps = request.query_params.get('lat') and request.query_params.get('lng')
         if town and not has_gps:
@@ -154,7 +154,7 @@ class ShopDetailView(APIView):
 
     def get(self, request, vendor_id):
         try:
-            vendor     = Vendor.objects.get(id=vendor_id, status='approved')
+            vendor     = Vendor.objects.get(id=vendor_id, status='approved', is_visible=True)
             serializer = VendorSerializer(vendor, context={'request': request})
             return Response(serializer.data)
         except Vendor.DoesNotExist:
@@ -190,7 +190,7 @@ class ShopProductsView(APIView):
 
     def get(self, request, vendor_id):
         try:
-            vendor   = Vendor.objects.get(id=vendor_id)
+            vendor   = Vendor.objects.get(id=vendor_id, status='approved', is_visible=True)
             products = Product.objects.filter(vendor=vendor)
             serializer = ProductSerializer(products, many=True)
             return Response({
@@ -317,7 +317,7 @@ class SearchView(APIView):
                 blng = float(buyer_lng)
                 r = float(radius)
                 nearby_ids = []
-                for v in Vendor.objects.filter(status='approved'):
+                for v in Vendor.objects.filter(status='approved', is_visible=True):
                     if v.latitude and v.longitude:
                         dlat = math.radians(v.latitude - blat)
                         dlon = math.radians(v.longitude - blng)
@@ -329,7 +329,7 @@ class SearchView(APIView):
                 nearby_ids = None
 
         # ── Shops ──────────────────────────────────────────────────────────────
-        shops = Vendor.objects.filter(status='approved')
+        shops = Vendor.objects.filter(status='approved', is_visible=True)
         if town:
             shops = shops.filter(town__icontains=town)
         shops = shops.filter(shop_name__icontains=q)
@@ -345,7 +345,7 @@ class SearchView(APIView):
         ).data
 
         # ── Products ───────────────────────────────────────────────────────────
-        products = Product.objects.filter(is_available=True)
+        products = Product.objects.filter(is_available=True, vendor__is_visible=True, vendor__status='approved')
         if nearby_ids is not None:
             products = products.filter(vendor__id__in=nearby_ids)
         elif town:
@@ -399,7 +399,8 @@ class WishlistView(APIView):
 
     def get(self, request):
         items = Wishlist.objects.filter(
-            user=request.user
+            user=request.user,
+            product__vendor__is_visible=True
         ).select_related('product__vendor')
         data = [{
             'id':           str(w.id),
@@ -419,7 +420,7 @@ class WishlistView(APIView):
         if not product_id:
             return Response({'error': 'product_id required'}, status=400)
         try:
-            product = Product.objects.get(id=product_id)
+            product = Product.objects.get(id=product_id, vendor__is_visible=True)
         except Product.DoesNotExist:
             return Response({'error': 'Product not found'}, status=404)
 
@@ -443,6 +444,8 @@ class ProductVariantView(APIView):
     def get(self, request, product_id):
         try:
             product  = Product.objects.get(id=product_id)
+            if not product.vendor.is_visible and product.vendor.user_id != request.user.id:
+                return Response({'error': 'Product not found'}, status=404)
             variants = ProductVariant.objects.filter(product=product, is_available=True)
             return Response({
                 'product_id':   str(product.id),
@@ -520,7 +523,7 @@ class PopularProductsView(APIView):
         buyer_lng = request.query_params.get('lng', None)
         buyer_radius = float(request.query_params.get('radius', 20.0))
 
-        vendors = Vendor.objects.filter(status='approved')
+        vendors = Vendor.objects.filter(status='approved', is_visible=True)
         if buyer_lat and buyer_lng:
             try:
                 blat = float(buyer_lat)
@@ -560,6 +563,7 @@ class PopularProductsView(APIView):
             )
             products = list(Product.objects.filter(
                 id__in=popular_ids,
+                vendor__in=vendors,
                 is_available=True,
             ).select_related('vendor').order_by(preserved))
 

@@ -195,7 +195,7 @@ class PlaceOrderView(APIView):
                 )
 
             try:
-                vendor = Vendor.objects.get(id=data['vendor_id'], status='approved')
+                vendor = Vendor.objects.get(id=data['vendor_id'], status='approved', is_visible=True)
             except Vendor.DoesNotExist:
                 return Response(
                     {'error': 'Shop not found or not approved'},
@@ -632,7 +632,8 @@ class SubmitReviewView(APIView):
 @permission_classes([IsAuthenticated])
 def get_cart(request):
     cart_items = Cart.objects.filter(
-        buyer=request.user
+        buyer=request.user,
+        vendor__is_visible=True
     ).select_related('product', 'vendor')
 
     data = []
@@ -675,8 +676,8 @@ def add_to_cart(request):
     quantity   = int(request.data.get('quantity', 1))
 
     try:
-        product = Product.objects.get(id=product_id)
-        vendor  = Vendor.objects.get(id=vendor_id)
+        product = Product.objects.get(id=product_id, vendor_id=vendor_id, vendor__is_visible=True)
+        vendor  = Vendor.objects.get(id=vendor_id, is_visible=True)
     except Product.DoesNotExist:
         return Response({'error': 'Product not found'}, status=404)
     except Vendor.DoesNotExist:
