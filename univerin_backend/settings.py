@@ -154,8 +154,10 @@ REST_FRAMEWORK = {
     'DEFAULT_AUTHENTICATION_CLASSES': (
         'users.authentication.ActiveAccountJWTAuthentication',
     ),
+    # Secure by default: every endpoint requires login unless the view
+    # explicitly declares AllowAny (OTP login, shop browsing, search).
     'DEFAULT_PERMISSION_CLASSES': (
-        'rest_framework.permissions.AllowAny',
+        'rest_framework.permissions.IsAuthenticated',
     ),
     'UNAUTHENTICATED_USER': None,
 }
@@ -277,3 +279,6 @@ ACCOUNT_DELETION_PRODUCTION_EXECUTION_ALLOWED = (
 ACCOUNT_DELETION_RAILWAY_ENVIRONMENT = os.environ.get(
     "RAILWAY_ENVIRONMENT_NAME", ""
 )
+
+# Google Geocoding key (set GOOGLE_MAPS_API_KEY in Railway; never commit keys).
+GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')

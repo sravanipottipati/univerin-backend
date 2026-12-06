@@ -1,3 +1,4 @@
+from django.conf import settings
 
 import requests
 from vendors.models import Vendor
@@ -5,7 +6,7 @@ from vendors.models import Vendor
 def geocode(address, town):
     try:
         query = f"{address}, {town}, India"
-        url = f"https://maps.googleapis.com/maps/api/geocode/json?address={requests.utils.quote(query)}&key=AIzaSyCS_YRu6O61LCZn_QlypzjcjSdeRqbQaDI"
+        url = f"https://maps.googleapis.com/maps/api/geocode/json?address={requests.utils.quote(query)}&key={settings.GOOGLE_MAPS_API_KEY}"
         res = requests.get(url, timeout=5)
         data = res.json()
         if data["status"] == "OK":

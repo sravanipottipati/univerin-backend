@@ -1,3 +1,4 @@
+from django.conf import settings
 import requests
 from django.core.management.base import BaseCommand
 from vendors.models import Vendor
@@ -11,7 +12,7 @@ class Command(BaseCommand):
         for v in vendors:
             try:
                 query = f"{v.address or ''}, {v.town or ''}, India"
-                url = f"https://maps.googleapis.com/maps/api/geocode/json?address={requests.utils.quote(query)}&key=AIzaSyCS_YRu6O61LCZn_QlypzjcjSdeRqbQaDI"
+                url = f"https://maps.googleapis.com/maps/api/geocode/json?address={requests.utils.quote(query)}&key={settings.GOOGLE_MAPS_API_KEY}"
                 res = requests.get(url, timeout=5)
                 data = res.json()
                 if data['status'] == 'OK':

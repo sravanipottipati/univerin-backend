@@ -19,6 +19,7 @@ def get_tokens_for_user(user):
 
 
 class RegisterView(APIView):
+    permission_classes = [AllowAny]
     def post(self, request):
         serializer = RegisterSerializer(data=request.data)
         if serializer.is_valid():
@@ -409,6 +410,7 @@ def verify_login_otp(request):
         }, status=200)
 
 class LoginView(APIView):
+    permission_classes = [AllowAny]
     def post(self, request):
         phone_number = request.data.get('phone_number')
         password     = request.data.get('password')
@@ -605,6 +607,7 @@ class SetDefaultAddressView(APIView):
 # ─── FORGOT PASSWORD ──────────────────────────────────────────────────────────
 
 class ForgotPasswordView(APIView):
+    permission_classes = [AllowAny]
     def post(self, request):
         phone_number = request.data.get('phone_number', '').strip()
 
@@ -661,6 +664,7 @@ class ForgotPasswordView(APIView):
 # ─── RESET PASSWORD ───────────────────────────────────────────────────────────
 
 class ResetPasswordView(APIView):
+    permission_classes = [AllowAny]
     def post(self, request):
         phone_number = request.data.get('phone_number', '').strip()
         otp_code     = request.data.get('otp', '').strip()
@@ -796,6 +800,7 @@ def deletion_status(request):
 
 
 class VerifyOTPView(APIView):
+    permission_classes = [AllowAny]
     def post(self, request):
         phone_number = request.data.get('phone_number', '').strip()
         otp_code     = request.data.get('otp', '').strip()

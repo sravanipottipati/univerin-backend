@@ -1,3 +1,5 @@
+from django.http import HttpResponseForbidden
+from users.permissions import is_platform_admin
 import openpyxl
 from openpyxl.styles import Font, PatternFill, Alignment, Border, Side
 from openpyxl.utils import get_column_letter
@@ -210,6 +212,8 @@ def seller_monthly_excel(request):
 @permission_classes([IsAuthenticated])
 def admin_billing_excel(request):
     """Admin downloads all billing data Excel"""
+    if not is_platform_admin(request.user):
+        return HttpResponseForbidden("Admin access required")
     # Support both admin session and JWT
     if not request.user.is_authenticated:
         from rest_framework.response import Response
@@ -411,6 +415,8 @@ def admin_billing_excel(request):
 @permission_classes([IsAuthenticated])
 def platform_invoices_zip(request):
     """Monthly ZIP of all platform invoices (Doc 3) for admin GST filing"""
+    if not is_platform_admin(request.user):
+        return HttpResponseForbidden("Admin access required")
     import zipfile
     from io import BytesIO
     from orders.models import Order
@@ -448,6 +454,8 @@ def platform_invoices_zip(request):
 @permission_classes([IsAuthenticated])
 def commission_invoices_zip(request):
     """Monthly ZIP of all commission invoices (Doc 4) for admin GST filing"""
+    if not is_platform_admin(request.user):
+        return HttpResponseForbidden("Admin access required")
     import zipfile
     from io import BytesIO
     from orders.models import Order
@@ -484,6 +492,8 @@ def commission_invoices_zip(request):
 @permission_classes([IsAuthenticated])
 def tcs_excel(request):
     """Admin downloads TCS Excel per month"""
+    if not is_platform_admin(request.user):
+        return HttpResponseForbidden("Admin access required")
     month = int(request.GET.get("month", datetime.now().month))
     year  = int(request.GET.get("year", datetime.now().year))
     month_name = datetime(year, month, 1).strftime("%B %Y")
@@ -538,6 +548,8 @@ def tcs_excel(request):
 @permission_classes([IsAuthenticated])
 def tds_excel(request):
     """Admin downloads TDS Excel per month"""
+    if not is_platform_admin(request.user):
+        return HttpResponseForbidden("Admin access required")
     month = int(request.GET.get("month", datetime.now().month))
     year  = int(request.GET.get("year", datetime.now().year))
     month_name = datetime(year, month, 1).strftime("%B %Y")

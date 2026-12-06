@@ -1,3 +1,4 @@
+from users.permissions import is_platform_admin
 from django.http import HttpResponse
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
@@ -114,7 +115,13 @@ def credit_note(request, order_id):
     from orders.models import Order, Refund
     cn_type = request.GET.get('type', 'SELLER_TO_BUYER')
     try:
-        order = Order.objects.get(id=order_id)
+        order = Order.objects.select_related('vendor').get(id=order_id)
+        if not (
+            is_platform_admin(request.user)
+            or order.buyer_id == request.user.id
+            or getattr(order.vendor, 'user_id', None) == request.user.id
+        ):
+            return Response({'error': 'Order or refund not found'}, status=404)
         refund = order.refund
         reason = refund.reason
     except Exception:
