@@ -292,3 +292,17 @@ GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')
 RAZORPAY_AUTO_REFUNDS_ENABLED = (
     os.environ.get("RAZORPAY_AUTO_REFUNDS_ENABLED", "False") == "True"
 )
+
+# Crash reporting: active only when SENTRY_DSN is set in Railway.
+# A Sentry problem must never stop the server from starting.
+SENTRY_DSN = os.environ.get('SENTRY_DSN', '')
+if SENTRY_DSN:
+    try:
+        import sentry_sdk
+
+        sentry_sdk.init(
+            dsn=SENTRY_DSN,
+            environment=os.environ.get('RAILWAY_ENVIRONMENT_NAME', 'local'),
+        )
+    except Exception as exc:  # pragma: no cover
+        print(f"Sentry init skipped: {exc}")
