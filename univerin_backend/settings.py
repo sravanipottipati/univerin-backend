@@ -42,6 +42,10 @@ ALLOWED_HOSTS = [
     'localhost',
     '127.0.0.1',
 ]
+# Extra hosts per environment (e.g. staging), comma-separated in Railway.
+ALLOWED_HOSTS += [
+    h.strip() for h in os.environ.get('EXTRA_ALLOWED_HOSTS', '').split(',') if h.strip()
+]
 
 INSTALLED_APPS = [
     'django.contrib.admin',
