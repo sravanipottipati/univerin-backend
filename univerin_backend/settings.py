@@ -282,3 +282,9 @@ ACCOUNT_DELETION_RAILWAY_ENVIRONMENT = os.environ.get(
 
 # Google Geocoding key (set GOOGLE_MAPS_API_KEY in Railway; never commit keys).
 GOOGLE_MAPS_API_KEY = os.environ.get('GOOGLE_MAPS_API_KEY', '')
+
+# Razorpay automatic refunds — disabled by default.
+# Enable only after production safety validation.
+RAZORPAY_AUTO_REFUNDS_ENABLED = (
+    os.environ.get("RAZORPAY_AUTO_REFUNDS_ENABLED", "False") == "True"
+)

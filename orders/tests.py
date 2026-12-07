@@ -96,8 +96,10 @@ class SellerAcceptanceDispatchTests(TestCase):
         first_response = self.update_status("accepted")
         self.assertEqual(first_response.status_code, 200)
 
+        # Since the Razorpay refund changes, a repeated accept is rejected
+        # with 409 instead of being silently ignored.
         second_response = self.update_status("accepted")
-        self.assertEqual(second_response.status_code, 200)
+        self.assertEqual(second_response.status_code, 409)
 
         mock_dispatch.assert_called_once_with(self.order.id)
 
