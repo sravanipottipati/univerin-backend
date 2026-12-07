@@ -66,7 +66,7 @@ def prepare_automatic_asset_cleanup(deletion_request_id):
 
     request = (
         AccountDeletionRequest.objects
-        .select_for_update()
+        .select_for_update(of=("self",))
         .select_related("user")
         .get(pk=deletion_request_id)
     )
