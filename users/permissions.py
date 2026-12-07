@@ -6,9 +6,12 @@ def is_platform_admin(user):
     """True for Django staff/superusers and app accounts with user_type 'admin'."""
     if not user or not user.is_authenticated:
         return False
+    # The custom User model has is_staff / is_admin but no is_superuser,
+    # so every attribute is read defensively.
     return bool(
-        user.is_staff
-        or user.is_superuser
+        getattr(user, "is_staff", False)
+        or getattr(user, "is_superuser", False)
+        or getattr(user, "is_admin", False)
         or getattr(user, "user_type", None) == "admin"
     )
 

@@ -47,9 +47,13 @@ class Command(BaseCommand):
                 phone_number=phone,
                 defaults={"full_name": name, "user_type": user_type, "town": TOWN},
             )
-            if user_type == "admin" and not user.is_staff:
-                user.is_staff = True
-                user.save(update_fields=["is_staff"])
+            # Staff/admin-flagged accounts may not use fixed test OTPs
+            # (see verify_login_otp), so the test admin is an app-level
+            # admin via user_type only.
+            if user_type == "admin" and (user.is_staff or user.is_admin):
+                user.is_staff = False
+                user.is_admin = False
+                user.save(update_fields=["is_staff", "is_admin"])
             users[user_type] = user
             self.stdout.write(f"{'created' if created else 'exists '}  {user_type:16} {phone}")
 

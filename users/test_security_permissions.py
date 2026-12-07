@@ -44,6 +44,24 @@ class PlatformAdminHelperTests(SimpleTestCase):
         self.assertFalse(is_platform_admin(None))
 
 
+class RealUserModelTests(SimpleTestCase):
+    """Use the real User model (unsaved) so missing fields are caught."""
+
+    def test_real_buyer_is_not_admin(self):
+        from users.models import User
+        self.assertFalse(is_platform_admin(User(phone_number="9000000001", user_type="buyer")))
+
+    def test_real_admin_type_without_staff_is_admin(self):
+        from users.models import User
+        self.assertTrue(is_platform_admin(User(phone_number="9000000004", user_type="admin")))
+
+    def test_real_buyer_gets_403_not_500_on_admin_export(self):
+        from users.models import User
+        request = APIRequestFactory().get("/x/?month=1&year=2026")
+        force_authenticate(request, user=User(phone_number="9000000001", user_type="buyer"))
+        self.assertEqual(excel_views.admin_billing_excel(request).status_code, 403)
+
+
 class AdminExportTests(SimpleTestCase):
     EXPORTS = ("admin_billing_excel", "platform_invoices_zip",
                "commission_invoices_zip", "tcs_excel", "tds_excel")
