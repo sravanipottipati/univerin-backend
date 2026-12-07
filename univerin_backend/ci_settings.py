@@ -15,7 +15,7 @@ DATABASES = {
         "HOST": os.environ.get("POSTGRES_HOST", "127.0.0.1"),
         "PORT": os.environ.get("POSTGRES_PORT", "5432"),
         "CONN_MAX_AGE": 0,
-        "TEST": {"NAME": "test_univerin_deletion_isolated"},
+        "TEST": {"NAME": "univerin_deletion_test_20261115"},
     }
 }
 
