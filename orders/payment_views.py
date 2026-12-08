@@ -204,6 +204,7 @@ def create_razorpay_only(request):
                 'price': str(item['price']),
                 'gst_rate': str(item['gst_rate']),
                 'line_total': str(item['line_total']),
+                'customisation': item.get('customisation') or [],
             }
             for item in checkout['items']
         ],
@@ -545,6 +546,7 @@ def _create_order_from_verified_checkout(
                     'quantity': int(item['quantity']),
                     'price': Decimal(item['price']),
                     'gst_rate': Decimal(item['gst_rate']),
+                    'customisation': item.get('customisation') or [],
                 })
 
             delivery_fee = (
@@ -601,6 +603,7 @@ def _create_order_from_verified_checkout(
                     gst_pricing_mode_at_purchase=getattr(
                         item['product'], 'gst_pricing_mode', 'exclusive'
                     ),
+                    customisation=item['customisation'],
                 )
 
             locked.order = order

@@ -48,7 +48,7 @@ def cod_request_fingerprint(data):
 
         quantity = int(number)
 
-        items.append({
+        entry = {
             "product_id": _canonical_uuid(item["product_id"]),
             "variant_id": (
                 _canonical_uuid(item["variant_id"])
@@ -56,11 +56,17 @@ def cod_request_fingerprint(data):
                 else None
             ),
             "quantity": quantity,
-        })
+        }
+        if item.get("customisation"):
+            # Only customised items carry this, so plain checkouts hash as before.
+            entry["customisation"] = json.dumps(
+                item["customisation"], sort_keys=True, ensure_ascii=False)
+        items.append(entry)
 
     items.sort(key=lambda item: (
         item["product_id"],
         item["variant_id"] or "",
+        item.get("customisation", ""),
         item["quantity"],
     ))
 

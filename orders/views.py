@@ -289,6 +289,7 @@ class PlaceOrderView(APIView):
                     gst_pricing_mode_at_purchase=getattr(
                         item['product'], 'gst_pricing_mode', 'exclusive'
                     ),
+                    customisation=item.get('customisation') or [],
                 )
             # Notify vendor about new order
             create_notification(
@@ -647,6 +648,8 @@ class SubmitReviewView(APIView):
             return Response({'error': 'Order not found'}, status=404)
 
 
+from vendors.customisation import CustomisationError, resolve_selection, selection_from_lines
+
 # ─── CART VIEWS ───────────────────────────────────────────────────────────────
 
 @api_view(['GET'])
@@ -672,12 +675,16 @@ def get_cart(request):
             'product_gst_pricing_mode': item.product.gst_pricing_mode,
             'vendor_id':     str(item.vendor.id),
             'vendor_name':   item.vendor.shop_name,
-            'vendor_mov':    {'restaurant':499,'supermarket':699,'bakery':399,'veg_fruits':199}.get(item.vendor.category, 199),
+            # Free-delivery threshold: the same value checkout uses.
+            'vendor_mov':    float(item.vendor.min_order or 0),
             'vendor_lat':    item.vendor.latitude,
             'vendor_lng':    item.vendor.longitude,
             'vendor_gstin':  item.vendor.gstin,
             'quantity':      item.quantity,
             'subtotal':      str(item.subtotal),
+            'customisation': item.customisation or [],
+            'custom_key':    item.custom_key,
+            'selection':     selection_from_lines(item.customisation),
         })
     total = sum(float(i['subtotal']) for i in data)
     return Response({
@@ -708,15 +715,36 @@ def add_to_cart(request):
     if variant_id:
         try:
             from vendors.models import ProductVariant
-            variant = ProductVariant.objects.get(id=variant_id)
+            variant = ProductVariant.objects.get(id=variant_id, product=product)
         except Exception:
             pass
+
+    # Customised items: the server checks the choices and sets the price.
+    # With no choices sent, reply with the options so the app can ask.
+    lines, custom_key = [], ''
+    if product.customisations and not request.data.get('customisation'):
+        return Response({
+            'error': 'Please choose your options for this item.',
+            'needs_customisation': True,
+            'customisations': product.customisations,
+            'product_name': f"{product.name} ({variant.name})" if variant else product.name,
+            'base_price': str(variant.price if variant else product.price),
+        }, status=400)
+    if product.customisations or request.data.get('customisation'):
+        try:
+            lines, extra, custom_key = resolve_selection(
+                product.customisations, request.data.get('customisation'))
+        except CustomisationError as exc:
+            return Response({'error': str(exc)}, status=400)
+        price = (variant.price if variant else product.price) + extra
 
     cart_item, created = Cart.objects.get_or_create(
         buyer=request.user,
         product=product,
         variant=variant,
-        defaults={'vendor': vendor, 'quantity': quantity, 'price': price}
+        custom_key=custom_key,
+        defaults={'vendor': vendor, 'quantity': quantity, 'price': price,
+                  'customisation': lines}
     )
     if not created:
         cart_item.quantity += quantity

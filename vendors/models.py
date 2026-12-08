@@ -137,6 +137,8 @@ class Product(models.Model):
     )
     food_type    = models.CharField(max_length=10, choices=FOOD_TYPE_CHOICES, blank=True, default='')
     cuisine      = models.CharField(max_length=50, blank=True, default='')
+    # Buyer customisation groups set by the seller; see vendors/customisation.py
+    customisations = models.JSONField(default=list, blank=True)
     image        = CloudinaryField('image', folder='shop2me/products', blank=True, null=True)
     created_at   = models.DateTimeField(auto_now_add=True)
     updated_at   = models.DateTimeField(auto_now=True)

@@ -145,6 +145,8 @@ class OrderItem(models.Model):
         null=True,
         blank=True,
     )
+    # Buyer's choices as ordered; `price` already includes their extra cost.
+    customisation = models.JSONField(default=list, blank=True)
 
     def __str__(self):
         return f"{self.product.name} x{self.quantity}"
@@ -212,11 +214,15 @@ class Cart(models.Model):
     variant    = models.ForeignKey('vendors.ProductVariant', on_delete=models.SET_NULL, null=True, blank=True)
     price      = models.DecimalField(max_digits=8, decimal_places=2, null=True, blank=True)
     quantity   = models.PositiveIntegerField(default=1)
+    # Buyer's choices (readable copy) and a key that keeps differently
+    # customised lines of the same item apart. Empty for plain items.
+    customisation = models.JSONField(default=list, blank=True)
+    custom_key    = models.CharField(max_length=32, blank=True, default='')
     added_at   = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
 
     class Meta:
-        unique_together = ('buyer', 'product', 'variant')
+        unique_together = ('buyer', 'product', 'variant', 'custom_key')
         ordering        = ['-added_at']
 
     def __str__(self):

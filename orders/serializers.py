@@ -22,7 +22,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrderItem
-        fields = ['id', 'product', 'product_name', 'product_mrp', 'product_gst', 'quantity', 'price']
+        fields = ['id', 'product', 'product_name', 'product_mrp', 'product_gst', 'quantity', 'price', 'customisation']
 
 class PlaceOrderSerializer(serializers.Serializer):
     vendor_id = serializers.UUIDField()

@@ -49,6 +49,29 @@ GRAY  = colors.HexColor('#6b7280')
 LIGHT = colors.HexColor('#f3f4f6')
 WHITE = colors.white
 
+def item_label(item):
+    """Invoice line text: product (variant) plus the buyer's customisation."""
+    from xml.sax.saxutils import escape
+    name = item.product.name
+    variant = getattr(item, 'variant', None)
+    if variant is not None:
+        name = f"{name} ({variant.name})"
+    text = escape(name)
+    extras = []
+    for line in (getattr(item, 'customisation', None) or []):
+        value = f"{line.get('group', '')}: {line.get('value', '')}"
+        try:
+            price = float(line.get('price') or 0)
+        except (TypeError, ValueError):
+            price = 0
+        if price > 0:
+            value += f" (+Rs.{price:.0f})"
+        extras.append(escape(value))
+    if extras:
+        text += '<br/><font size="6.5" color="#555555">' + '; '.join(extras) + '</font>'
+    return text
+
+
 def _p(text, font='Helvetica', size=8, color=None, align='LEFT', bold=False):
     fn = 'Helvetica-Bold' if bold else font
     al = {'LEFT':0,'CENTER':1,'RIGHT':2}.get(align,0)
@@ -221,11 +244,11 @@ def generate_buyer_invoice(order):
         sec_a_sgst    += sgst
         sec_a_igst    += igst
         if not has_gst:
-            rows.append([p(item.product.name),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT")])
+            rows.append([p(item_label(item)),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT")])
         elif sec_a_interstate:
-            rows.append([p(item.product.name),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"{gst_pct:.0f}%",align="CENTER"),p(f"Rs.{igst:.2f}",align="RIGHT"),p(f"Rs.{total_line:.2f}",align="RIGHT")])
+            rows.append([p(item_label(item)),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"{gst_pct:.0f}%",align="CENTER"),p(f"Rs.{igst:.2f}",align="RIGHT"),p(f"Rs.{total_line:.2f}",align="RIGHT")])
         else:
-            rows.append([p(item.product.name),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"{gst_pct:.0f}%",align="CENTER"),p(f"Rs.{cgst:.2f}",align="RIGHT"),p(f"Rs.{sgst:.2f}",align="RIGHT"),p(f"Rs.{total_line:.2f}",align="RIGHT")])
+            rows.append([p(item_label(item)),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"{gst_pct:.0f}%",align="CENTER"),p(f"Rs.{cgst:.2f}",align="RIGHT"),p(f"Rs.{sgst:.2f}",align="RIGHT"),p(f"Rs.{total_line:.2f}",align="RIGHT")])
 
     it = Table(rows, colWidths=cw)
     it.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),LIGHT),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#e5e7eb")),("INNERGRID",(0,0),(-1,-1),0.5,colors.HexColor("#e5e7eb")),("PADDING",(0,0),(-1,-1),3),("FONTSIZE",(0,0),(-1,-1),7)]))
@@ -948,11 +971,11 @@ def generate_seller_dashboard_invoice(order):
         total_igst += igst
 
         if not has_gst:
-            rows.append([p(item.product.name), p(str(item.quantity),align="CENTER"), p(f"Rs.{pr:.2f}",align="RIGHT"), p(f"Rs.{taxable:.2f}",align="RIGHT")])
+            rows.append([p(item_label(item)), p(str(item.quantity),align="CENTER"), p(f"Rs.{pr:.2f}",align="RIGHT"), p(f"Rs.{taxable:.2f}",align="RIGHT")])
         elif interstate:
-            rows.append([p(item.product.name), p(hsn,align="CENTER"), p(str(item.quantity),align="CENTER"), p(f"Rs.{pr:.2f}",align="RIGHT"), p(f"Rs.{taxable:.2f}",align="RIGHT"), p(f"{gst_pct:.0f}%",align="CENTER"), p(f"Rs.{igst:.2f}",align="RIGHT"), p(f"Rs.{total_line:.2f}",align="RIGHT")])
+            rows.append([p(item_label(item)), p(hsn,align="CENTER"), p(str(item.quantity),align="CENTER"), p(f"Rs.{pr:.2f}",align="RIGHT"), p(f"Rs.{taxable:.2f}",align="RIGHT"), p(f"{gst_pct:.0f}%",align="CENTER"), p(f"Rs.{igst:.2f}",align="RIGHT"), p(f"Rs.{total_line:.2f}",align="RIGHT")])
         else:
-            rows.append([p(item.product.name), p(hsn,align="CENTER"), p(str(item.quantity),align="CENTER"), p(f"Rs.{pr:.2f}",align="RIGHT"), p(f"Rs.{taxable:.2f}",align="RIGHT"), p(f"{gst_pct:.0f}%",align="CENTER"), p(f"Rs.{cgst:.2f}",align="RIGHT"), p(f"Rs.{sgst:.2f}",align="RIGHT"), p(f"Rs.{total_line:.2f}",align="RIGHT")])
+            rows.append([p(item_label(item)), p(hsn,align="CENTER"), p(str(item.quantity),align="CENTER"), p(f"Rs.{pr:.2f}",align="RIGHT"), p(f"Rs.{taxable:.2f}",align="RIGHT"), p(f"{gst_pct:.0f}%",align="CENTER"), p(f"Rs.{cgst:.2f}",align="RIGHT"), p(f"Rs.{sgst:.2f}",align="RIGHT"), p(f"Rs.{total_line:.2f}",align="RIGHT")])
 
     it = Table(rows, colWidths=col_widths)
     it.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),LIGHT),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#e5e7eb")),("INNERGRID",(0,0),(-1,-1),0.5,colors.HexColor("#e5e7eb")),("PADDING",(0,0),(-1,-1),3),("FONTSIZE",(0,0),(-1,-1),7)]))
@@ -1273,9 +1296,9 @@ def generate_credit_note(original_invoice_type, order, reason="Refund/Return"):
             credit = tax['total']
             total_credit += credit
             if interstate:
-                rows.append([p(item.product.name),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"Rs.{igst:.2f}",align="RIGHT"),p(f"Rs.{credit:.2f}",align="RIGHT")])
+                rows.append([p(item_label(item)),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"Rs.{igst:.2f}",align="RIGHT"),p(f"Rs.{credit:.2f}",align="RIGHT")])
             else:
-                rows.append([p(item.product.name),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"Rs.{cgst:.2f}",align="RIGHT"),p(f"Rs.{sgst:.2f}",align="RIGHT"),p(f"Rs.{credit:.2f}",align="RIGHT")])
+                rows.append([p(item_label(item)),p(hsn,align="CENTER"),p(str(item.quantity),align="CENTER"),p(f"Rs.{pr:.2f}",align="RIGHT"),p(f"Rs.{taxable:.2f}",align="RIGHT"),p(f"Rs.{cgst:.2f}",align="RIGHT"),p(f"Rs.{sgst:.2f}",align="RIGHT"),p(f"Rs.{credit:.2f}",align="RIGHT")])
 
         it = Table(rows, colWidths=cw)
         it.setStyle(TableStyle([("BACKGROUND",(0,0),(-1,0),LIGHT),("BOX",(0,0),(-1,-1),0.5,colors.HexColor("#e5e7eb")),("INNERGRID",(0,0),(-1,-1),0.5,colors.HexColor("#e5e7eb")),("PADDING",(0,0),(-1,-1),3),("FONTSIZE",(0,0),(-1,-1),7)]))

@@ -38,7 +38,7 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
         fields = ['id', 'name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category',
-                  'is_available', 'is_veg', 'food_type', 'cuisine', 'image', 'image_url', 'variants', 'created_at',
+                  'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'image', 'image_url', 'variants', 'created_at',
                   'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
 
@@ -146,8 +146,15 @@ class VendorRegisterSerializer(serializers.ModelSerializer):
 class AddProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
-        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
+        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
+
+    def validate_customisations(self, value):
+        from vendors.customisation import CustomisationError, clean_definition
+        try:
+            return clean_definition(value)
+        except CustomisationError as exc:
+            raise serializers.ValidationError(str(exc))
 
     def validate(self, attrs):
         attrs = super().validate(attrs)

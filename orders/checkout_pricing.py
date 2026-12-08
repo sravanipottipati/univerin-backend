@@ -98,6 +98,14 @@ def calculate_product_subtotal(vendor, items):
 
             price = variant.price
 
+        from vendors.customisation import CustomisationError, resolve_selection
+        try:
+            customisation, extra_price, _ = resolve_selection(
+                getattr(product, "customisations", None) or [], item.get("customisation"))
+        except CustomisationError as exc:
+            raise ValueError(f"{product.name}: {exc}")
+        price = price + extra_price
+
         if price < 0:
             raise ValueError("Invalid product price.")
 
@@ -125,6 +133,7 @@ def calculate_product_subtotal(vendor, items):
             "price": price,
             "gst_rate": gst_rate,
             "line_total": line_total,
+            "customisation": customisation,
         })
 
     return subtotal, validated_items
