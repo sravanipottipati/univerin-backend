@@ -7,9 +7,17 @@ import uuid
 class Vendor(models.Model):
     CATEGORY_CHOICES = (
         ('restaurant',  'Restaurant'),
-        ('supermarket', 'Supermarket'),
         ('bakery',      'Bakery'),
+        ('cafe',        'Cafe'),
+        ('juice_shop',  'Juice Shop'),
+        # Legacy types, kept so older records stay valid; not offered at signup.
+        ('supermarket', 'Supermarket'),
         ('veg_fruits',  'Veg & Fruits'),
+    )
+    WEEKLY_OFF_CHOICES = (
+        ('None', 'None'), ('Monday', 'Monday'), ('Tuesday', 'Tuesday'),
+        ('Wednesday', 'Wednesday'), ('Thursday', 'Thursday'),
+        ('Friday', 'Friday'), ('Saturday', 'Saturday'), ('Sunday', 'Sunday'),
     )
     DELIVERY_CHOICES = (
         ('delivery', 'Delivery'),
@@ -38,6 +46,9 @@ class Vendor(models.Model):
     gstin                   = models.CharField(max_length=15, blank=True, null=True)
     pan                     = models.CharField(max_length=10, blank=True, null=True)
     fssai_number            = models.CharField(max_length=14, blank=True, null=True)
+    opening_time            = models.CharField(max_length=10, blank=True, default='')
+    closing_time            = models.CharField(max_length=10, blank=True, default='')
+    weekly_off              = models.CharField(max_length=10, choices=WEEKLY_OFF_CHOICES, default='None')
     fssai_certificate       = models.ImageField(upload_to="fssai_certificates/", blank=True, null=True)
     banner_image            = CloudinaryField('image', folder='univerin/shop_banners', blank=True, null=True)
     latitude                = models.FloatField(null=True, blank=True)

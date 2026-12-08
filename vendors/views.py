@@ -23,7 +23,7 @@ from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated, AllowAny
 from .models import Vendor, Product, Wishlist
-from .serializers import (VendorSerializer, VendorRegisterSerializer,
+from .serializers import (VendorSerializer, VendorOwnerSerializer, VendorRegisterSerializer,
                           ProductSerializer, AddProductSerializer)
 import math
 
@@ -50,7 +50,7 @@ class VendorRegisterView(APIView):
             vendor = serializer.save()
             return Response({
                 'message': 'Shop registered successfully!',
-                'vendor':  VendorSerializer(vendor, context={'request': request}).data
+                'vendor':  VendorOwnerSerializer(vendor, context={'request': request}).data
             }, status=status.HTTP_201_CREATED)
         return Response(serializer.errors, status=status.HTTP_400_BAD_REQUEST)
 
@@ -214,7 +214,7 @@ class MyShopView(APIView):
     def get(self, request):
         try:
             vendor     = request.user.vendor
-            serializer = VendorSerializer(vendor, context={'request': request})
+            serializer = VendorOwnerSerializer(vendor, context={'request': request})
             return Response(serializer.data)
         except Exception:
             return Response(
@@ -227,7 +227,7 @@ class MyShopView(APIView):
             vendor = request.user.vendor
         except Exception:
             return Response({'error': 'You do not have a shop yet'}, status=404)
-        allowed_fields = ['shop_name', 'address', 'town', 'state', 'gstin', 'pan', 'fssai_number', 'phone_number', 'description', 'delivery_radius', 'delivery_time', 'latitude', 'longitude', 'category', 'min_order', 'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name']
+        allowed_fields = ['shop_name', 'address', 'town', 'state', 'gstin', 'pan', 'fssai_number', 'phone_number', 'description', 'delivery_radius', 'delivery_time', 'latitude', 'longitude', 'category', 'min_order', 'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name', 'opening_time', 'closing_time', 'weekly_off']
         for field in allowed_fields:
             if field in request.data:
                 setattr(vendor, field, request.data[field])
@@ -245,7 +245,7 @@ class MyShopView(APIView):
         vendor.save()
         return Response({
             'message': 'Shop updated successfully',
-            'vendor': VendorSerializer(vendor, context={'request': request}).data
+            'vendor': VendorOwnerSerializer(vendor, context={'request': request}).data
         })
 
 

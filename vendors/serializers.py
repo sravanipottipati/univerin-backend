@@ -52,8 +52,10 @@ class VendorSerializer(serializers.ModelSerializer):
                   'rating', 'total_reviews', 'platform_fee',
                   'is_open', 'status', 'products',
                   'distance', 'created_at',
-                  'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name',
-                  'min_order_value', 'min_order', 'gstin', 'pan', 'fssai_number', 'banner_image']
+                  'min_order_value', 'min_order', 'gstin', 'fssai_number', 'banner_image',
+                  'opening_time', 'closing_time', 'weekly_off']
+        # Public shop data. Bank details and PAN are private: they are
+        # only in VendorOwnerSerializer, for the seller's own shop.
 
     min_order_value = serializers.SerializerMethodField()
 
@@ -79,16 +81,32 @@ class VendorSerializer(serializers.ModelSerializer):
             print(f"Distance error: {e}")
             return None
 
+class VendorOwnerSerializer(VendorSerializer):
+    """The seller's own shop: everything public plus private details."""
+
+    class Meta(VendorSerializer.Meta):
+        fields = VendorSerializer.Meta.fields + [
+            'pan', 'bank_account_name', 'bank_account_number',
+            'bank_ifsc_code', 'bank_name', 'fssai_certificate',
+        ]
+
+
 # ─── VENDOR REGISTER SERIALIZER ───────────────────────────────────────────────
 class VendorRegisterSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Vendor
         fields = ['shop_name', 'category', 'description',
-                  'phone_number', 'address', 'town',
+                  'phone_number', 'address', 'town', 'state',
                   'latitude', 'longitude',
                   'delivery_type', 'estimated_delivery_time',
-                  'delivery_radius',
-                  'gstin', 'pan', 'fssai_number']
+                  'delivery_radius', 'min_order',
+                  'gstin', 'pan', 'fssai_number', 'fssai_certificate',
+                  'bank_account_name', 'bank_name',
+                  'bank_account_number', 'bank_ifsc_code',
+                  'opening_time', 'closing_time', 'weekly_off']
+
+    # Free-delivery threshold (MOV) for new sellers.
+    DEFAULT_MIN_ORDER = 350
 
     def create(self, validated_data):
         user     = self.context['request'].user
@@ -99,11 +117,14 @@ class VendorRegisterSerializer(serializers.ModelSerializer):
             'bakery':      7,
             'grocery':     7,
             'restaurant':  10,
+            'cafe':        10,
+            'juice_shop':  10,
             'supermarket': 7,
             'other':       7,
         }
         category     = validated_data.get('category', 'other')
         platform_fee = fee_map.get(category, 7)
+        validated_data.setdefault('min_order', self.DEFAULT_MIN_ORDER)
         vendor = Vendor.objects.create(
             user=user,
             platform_fee=platform_fee,

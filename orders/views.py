@@ -1,3 +1,4 @@
+from orders.commission import PLATFORM_COMMISSION_RATE
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
@@ -235,13 +236,9 @@ class PlaceOrderView(APIView):
             ).quantize(Decimal('0.01'))
             gst_on_delivery = delivery_fee_incl_gst - delivery_fee
 
-            category = vendor.category.lower() if vendor.category else ''
-            if category in ['vegetables', 'fruits']:
-                commission_rate = Decimal('3.0')
-            elif category in ['restaurant', 'bakery', 'fast_food', 'chinese', 'ice_cream']:
-                commission_rate = Decimal('20.0')
-            else:
-                commission_rate = Decimal('6.0')
+            # Platform commission: 20% for every seller category
+            # (founder decision, 7 Dec 2026).
+            commission_rate = PLATFORM_COMMISSION_RATE
 
             commission_amount = (
                 subtotal * commission_rate / Decimal('100')
