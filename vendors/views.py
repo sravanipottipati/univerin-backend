@@ -353,7 +353,12 @@ class SearchView(APIView):
             products = products.filter(vendor__id__in=nearby_ids)
         elif town:
             products = products.filter(vendor__town__icontains=town)
-        products = products.filter(name__icontains=q)
+        # Match the item name and, for food shops, its menu section,
+        # subcategory or cuisine (Home "Explore by Category").
+        from django.db.models import Q
+        products = products.filter(
+            Q(name__icontains=q) | Q(category__icontains=q)
+            | Q(subcategory__icontains=q) | Q(cuisine__icontains=q))
 
         if min_price:
             try:

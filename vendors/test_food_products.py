@@ -21,7 +21,7 @@ class FoodProductTests(TestCase):
     def add(self, **extra):
         data = {'name': 'Chicken Dum Biryani', 'price': '90', 'mrp': '100',
                 'category': 'Biryani & Rice', 'subcategory': 'Chicken Biryani',
-                'food_type': 'non_veg', 'cuisine': 'Andhra'}
+                'food_type': 'non_veg', 'cuisine': 'Andhra', 'is_available': 'true'}
         data.update(extra)
         return self.client.post('/api/vendors/products/add/', data, format='multipart')
 
@@ -58,3 +58,12 @@ class FoodProductTests(TestCase):
         self.assertEqual(ok.status_code, 201, ok.data)
         self.client.post(url, {'name': 'Full', 'price': '200', 'is_available': True}, format='json')
         self.assertEqual(Product.objects.get(id=pid).price, Decimal('90'))
+
+    def test_search_finds_items_by_menu_section_and_cuisine(self):
+        self.vendor.status = 'approved'; self.vendor.save()
+        self.add(name='Special Pot Rice', category='Biryani & Rice', subcategory='Special Rice', cuisine='Andhra')
+        self.add(name='Masala Dosa', category='Breakfast & Tiffins', subcategory='Dosa', cuisine='South Indian', food_type='veg')
+        names = lambda q: {p['name'] for p in APIClient().get('/api/vendors/search/', {'q': q}).data['products']}
+        self.assertIn('Special Pot Rice', names('Biryani'))
+        self.assertIn('Masala Dosa', names('South Indian'))
+        self.assertNotIn('Masala Dosa', names('Biryani'))
