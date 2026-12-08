@@ -5,6 +5,8 @@ from .views import (VendorRegisterView, NearbyShopsView, PopularProductsView,
                     EditProductView, SearchView, WishlistView,
                     ProductVariantView, EditVariantView, vendor_reviews)
 
+from .category_views import AdminFoodCategoryView, AdminFoodSubcategoryView, FoodCategoryListView
+
 urlpatterns = [
     # ─── VENDOR ───────────────────────────────────────────────────────────────
     path('register/',                                VendorRegisterView.as_view(),  name='vendor-register'),
@@ -13,6 +15,11 @@ urlpatterns = [
     path('toggle/',                                  ToggleShopView.as_view(),      name='toggle-shop'),
 
     # ─── SEARCH & WISHLIST ────────────────────────────────────────────────────
+    path('food-categories/',                         FoodCategoryListView.as_view(), name='food-categories'),
+    path('food-categories/admin/categories/',        AdminFoodCategoryView.as_view()),
+    path('food-categories/admin/categories/<int:pk>/', AdminFoodCategoryView.as_view()),
+    path('food-categories/admin/subcategories/',     AdminFoodSubcategoryView.as_view()),
+    path('food-categories/admin/subcategories/<int:pk>/', AdminFoodSubcategoryView.as_view()),
     path('search/',                                  SearchView.as_view(),          name='search'),
     path('wishlist/',                                WishlistView.as_view(),        name='wishlist'),
 

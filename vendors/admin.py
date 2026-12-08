@@ -54,3 +54,20 @@ class ProductVariantAdmin(admin.ModelAdmin):
     list_filter   = ['is_available']
     search_fields = ['product__name', 'name']
     list_editable = ['price', 'stock_quantity', 'is_available']
+
+# Food category master: also editable here (Django admin) besides the app.
+from .models import FoodCategory, FoodSubcategory
+
+
+class FoodSubcategoryInline(admin.TabularInline):
+    model = FoodSubcategory
+    extra = 1
+
+
+@admin.register(FoodCategory)
+class FoodCategoryAdmin(admin.ModelAdmin):
+    list_display  = ('name', 'business_type', 'sort_order', 'is_active')
+    list_filter   = ('business_type', 'is_active')
+    list_editable = ('sort_order', 'is_active')
+    search_fields = ('name',)
+    inlines       = [FoodSubcategoryInline]

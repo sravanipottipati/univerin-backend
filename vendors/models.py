@@ -200,3 +200,41 @@ class Wishlist(models.Model):
 
     def __str__(self):
         return f"{self.user.full_name} - {self.product.name}"
+
+# ─── FOOD CATEGORY MASTER (admin-editable, Dec 2026) ─────────────────────────
+# Main categories and subcategories offered to sellers on Add Food Item, by
+# business type. Seeded from sir's Food & Beverage Category Master; the admin
+# can add, rename, hide or reorder them in the app with no code change.
+class FoodCategory(models.Model):
+    BUSINESS_TYPES = (
+        ('restaurant', 'Restaurant'), ('bakery', 'Bakery'),
+        ('cafe', 'Cafe'), ('juice_shop', 'Juice Shop'),
+    )
+    business_type = models.CharField(max_length=20, choices=BUSINESS_TYPES)
+    name          = models.CharField(max_length=60)
+    sort_order    = models.PositiveIntegerField(default=0)
+    is_active     = models.BooleanField(default=True)
+    created_at    = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['business_type', 'sort_order', 'id']
+        unique_together = ('business_type', 'name')
+        verbose_name_plural = 'Food categories'
+
+    def __str__(self):
+        return f"{self.get_business_type_display()} › {self.name}"
+
+
+class FoodSubcategory(models.Model):
+    category   = models.ForeignKey(FoodCategory, on_delete=models.CASCADE, related_name='subcategories')
+    name       = models.CharField(max_length=60)
+    sort_order = models.PositiveIntegerField(default=0)
+    is_active  = models.BooleanField(default=True)
+
+    class Meta:
+        ordering = ['sort_order', 'id']
+        unique_together = ('category', 'name')
+        verbose_name_plural = 'Food subcategories'
+
+    def __str__(self):
+        return f"{self.category} › {self.name}"
