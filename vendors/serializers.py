@@ -14,6 +14,16 @@ def calculate_distance(lat1, lon1, lat2, lon2):
     c    = 2 * math.atan2(math.sqrt(a), math.sqrt(1 - a))
     return round(R * c, 1)
 
+def validate_offer_price(attrs, instance=None):
+    """`mrp` is the regular price and `price` is what the buyer pays (the
+    offer price when there is one). An offer can't be above the regular price."""
+    price = attrs.get('price', getattr(instance, 'price', None))
+    mrp   = attrs.get('mrp',   getattr(instance, 'mrp', None))
+    if price is not None and mrp is not None and price > mrp:
+        raise serializers.ValidationError(
+            {'price': 'Offer price must be lower than the regular price.'})
+
+
 # ─── PRODUCT VARIANT SERIALIZER ───────────────────────────────────────────────
 class ProductVariantSerializer(serializers.ModelSerializer):
     class Meta:
@@ -28,7 +38,7 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
         fields = ['id', 'name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category',
-                  'is_available', 'is_veg', 'image', 'image_url', 'variants', 'created_at',
+                  'is_available', 'is_veg', 'food_type', 'cuisine', 'image', 'image_url', 'variants', 'created_at',
                   'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
 
@@ -136,11 +146,25 @@ class VendorRegisterSerializer(serializers.ModelSerializer):
 class AddProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
-        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
+        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        food_type = attrs.get('food_type')
+        if food_type:
+            # Keep the older veg/non-veg flag in step for screens that still use it.
+            attrs['is_veg'] = food_type in ('veg', 'vegan')
+        validate_offer_price(attrs, self.instance)
+        return attrs
 
 # ─── ADD VARIANT SERIALIZER ───────────────────────────────────────────────────
 class AddVariantSerializer(serializers.ModelSerializer):
     class Meta:
         model  = ProductVariant
         fields = ['name', 'price', 'mrp', 'stock_quantity', 'is_available']
+
+    def validate(self, attrs):
+        attrs = super().validate(attrs)
+        validate_offer_price(attrs, self.instance)
+        return attrs

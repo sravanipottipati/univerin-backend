@@ -126,9 +126,17 @@ class Product(models.Model):
         choices=[('exclusive', 'GST Exclusive'), ('inclusive', 'GST Inclusive')],
         default='exclusive',
     )
-    category     = models.CharField(max_length=50, choices=CATEGORY_CHOICES, default='other')
+    # Food shops (Dec 2026) store the seller's main category name, e.g.
+    # "Biryani & Rice", or their own name via "Other"; older products keep
+    # the keys in CATEGORY_CHOICES. The app shows either as the menu section.
+    category     = models.CharField(max_length=100, default='other')
     is_available = models.BooleanField(default=True)
     is_veg       = models.BooleanField(default=True)  # True=Veg, False=Non-veg
+    FOOD_TYPE_CHOICES = (
+        ('veg', 'Veg'), ('non_veg', 'Non-Veg'), ('egg', 'Egg'), ('vegan', 'Vegan'),
+    )
+    food_type    = models.CharField(max_length=10, choices=FOOD_TYPE_CHOICES, blank=True, default='')
+    cuisine      = models.CharField(max_length=50, blank=True, default='')
     image        = CloudinaryField('image', folder='shop2me/products', blank=True, null=True)
     created_at   = models.DateTimeField(auto_now_add=True)
     updated_at   = models.DateTimeField(auto_now=True)
