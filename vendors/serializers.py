@@ -1,3 +1,4 @@
+import cloudinary
 from rest_framework import serializers
 from .models import Vendor, Product, ProductVariant
 import math
@@ -74,7 +75,18 @@ class VendorSerializer(serializers.ModelSerializer):
     banner_image = serializers.SerializerMethodField()
 
     def get_banner_image(self, obj):
-        return obj.banner_image.url if obj.banner_image else None
+        img = obj.banner_image
+        if not img:
+            return None
+        # Loaded from the database it is a CloudinaryResource; set in code
+        # it can still be plain text (a Cloudinary name or a full address).
+        if isinstance(img, str):
+            if img.startswith('http://'):
+                return 'https://' + img[len('http://'):]
+            if img.startswith('https://'):
+                return img
+            return cloudinary.CloudinaryImage(img).build_url(secure=True)
+        return img.build_url(secure=True)
 
     def get_min_order_value(self, obj):
         return float(obj.min_order) if obj.min_order else 100
