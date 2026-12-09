@@ -384,6 +384,10 @@ def generate_buyer_invoice(order):
     buf.seek(0)
     return buf
 
+# Names of the four food shop types, as shown on invoices and statements.
+SHOP_TYPE_LABELS = {'restaurant': 'Restaurant', 'bakery': 'Bakery', 'cafe': 'Cafe', 'juice_shop': 'Juice Shop'}
+
+
 def generate_commission_invoice(order):
     """Doc 4 — Commission Invoice (Platform to Seller) with CGST/SGST or IGST"""
     from reportlab.lib.pagesizes import A4
@@ -414,8 +418,7 @@ def generate_commission_invoice(order):
     vendor_state = getattr(vendor, "state", PLATFORM_STATE) or PLATFORM_STATE
     sg           = getattr(vendor, "gstin", None) or "N/A"
     vendor_sc    = get_state_code(vendor_state)
-    _cat_map = {'veg_fruits':'Veg & Fruits','groceries':'Groceries','restaurant':'Restaurant','bakery':'Bakery','fastfood':'Fast Food','meat':'Meat & Fish'}
-    cat_display  = _cat_map.get(vendor.category or '', vendor.category or 'N/A')
+    cat_display  = SHOP_TYPE_LABELS.get(vendor.category or '', vendor.category or 'N/A')
     platform_sc  = get_state_code(PLATFORM_STATE)
     interstate   = is_interstate(PLATFORM_STATE, vendor_state)
     order_date   = order.created_at.strftime("%d %b %Y")
@@ -542,8 +545,7 @@ def generate_settlement_statement(vendor, period_start, period_end):
     has_gst = bool(sg and sg.strip())
     sg = sg or "N/A"
     sp = getattr(vendor, "pan",   None) or "N/A"
-    _cat_map = {'veg_fruits':'Veg & Fruits','groceries':'Groceries','restaurant':'Restaurant','bakery':'Bakery','fastfood':'Fast Food','meat':'Meat & Fish'}
-    cat_display = _cat_map.get(vendor.category or '', vendor.category or 'N/A')
+    cat_display = SHOP_TYPE_LABELS.get(vendor.category or '', vendor.category or 'N/A')
     sb = getattr(vendor, "bank_name",           "State Bank of India") or "State Bank of India"
     sa = getattr(vendor, "bank_account_number", "XXXX XXXX 0000")      or "XXXX XXXX 0000"
     si = getattr(vendor, "bank_ifsc_code",      "SBIN0000000")         or "SBIN0000000"
@@ -680,7 +682,7 @@ def generate_settlement_statement(vendor, period_start, period_end):
     s.append(Spacer(1,4*mm))
     s.append(HRFlowable(width="100%",thickness=0.5,color=colors.HexColor("#e5e7eb")))
     settlement_notes = [
-        f"Commission is charged per order based on seller category. Groceries: 6%, Vegetables: 3%, Restaurant/Bakery/FastFood: 20%.",
+        "Commission is charged at 20% per order.",
         "GST on commission is 18% (CGST 9% + SGST 9%) charged by Univerin on the commission amount.",
     ]
     if has_gst:
@@ -743,8 +745,7 @@ def generate_tcs_certificate(vendor, quarter_start, quarter_end, quarter_name):
     has_gst = bool(sg and sg.strip())
     sg = sg or "N/A"
     sp = getattr(vendor, "pan",   None) or "N/A"
-    _cat_map = {'veg_fruits':'Veg & Fruits','groceries':'Groceries','restaurant':'Restaurant','bakery':'Bakery','fastfood':'Fast Food','meat':'Meat & Fish'}
-    cat_display = _cat_map.get(vendor.category or '', vendor.category or 'N/A')
+    cat_display = SHOP_TYPE_LABELS.get(vendor.category or '', vendor.category or 'N/A')
     interstate = is_interstate(vendor_state, PLATFORM_STATE)
 
     left  = p('<b><font color="#2563eb" size="22">Univerin</font></b>', size=22)
