@@ -68,6 +68,13 @@ class VendorSerializer(serializers.ModelSerializer):
         # only in VendorOwnerSerializer, for the seller's own shop.
 
     min_order_value = serializers.SerializerMethodField()
+    # The shop photo as a full https address (like product photos), not
+    # Cloudinary's internal name, which the app cannot load. Uploads are
+    # handled in MyShopView.patch, so this field is read-only here.
+    banner_image = serializers.SerializerMethodField()
+
+    def get_banner_image(self, obj):
+        return obj.banner_image.url if obj.banner_image else None
 
     def get_min_order_value(self, obj):
         return float(obj.min_order) if obj.min_order else 100
