@@ -2,6 +2,7 @@ from django.test import SimpleTestCase
 
 from vendors.models import Vendor
 from vendors.serializers import VendorSerializer
+from vendors.image_url import https_image_url
 
 
 class BannerImageUrlTest(SimpleTestCase):
@@ -20,3 +21,14 @@ class BannerImageUrlTest(SimpleTestCase):
 
     def test_no_banner_image_gives_none(self):
         self.assertIsNone(VendorSerializer().get_banner_image(Vendor()))
+
+
+class HttpsImageUrlTest(SimpleTestCase):
+    """Shared helper used for shop photos and order item photos."""
+
+    def test_cloudinary_name_becomes_https(self):
+        self.assertTrue(https_image_url('shop2me/products/x').startswith('https://'))
+
+    def test_empty_is_none(self):
+        self.assertIsNone(https_image_url(None))
+        self.assertIsNone(https_image_url(''))

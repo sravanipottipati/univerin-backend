@@ -1,11 +1,16 @@
 from rest_framework import serializers
 from .models import Order, OrderItem
 from vendors.serializers import ProductSerializer
+from vendors.image_url import https_image_url
 
 class OrderItemSerializer(serializers.ModelSerializer):
     product_name = serializers.SerializerMethodField()
     product_mrp  = serializers.SerializerMethodField()
     product_gst  = serializers.SerializerMethodField()
+    product_image = serializers.SerializerMethodField()
+
+    def get_product_image(self, obj):
+        return https_image_url(obj.product.image) if obj.product_id else None
 
     def get_product_name(self, obj):
         if obj.variant:
@@ -22,7 +27,7 @@ class OrderItemSerializer(serializers.ModelSerializer):
 
     class Meta:
         model = OrderItem
-        fields = ['id', 'product', 'product_name', 'product_mrp', 'product_gst', 'quantity', 'price', 'customisation']
+        fields = ['id', 'product', 'product_name', 'product_mrp', 'product_gst', 'product_image', 'quantity', 'price', 'customisation']
 
 class PlaceOrderSerializer(serializers.Serializer):
     vendor_id = serializers.UUIDField()
