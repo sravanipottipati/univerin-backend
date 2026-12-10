@@ -275,6 +275,7 @@ class PlaceOrderView(APIView):
                 delivery_latitude=data.get('delivery_latitude'),
                 delivery_longitude=data.get('delivery_longitude'),
                 instructions=data.get('instructions', ''),
+                receiver_phone=data.get('receiver_phone') or '',
                 payment_mode=data.get('payment_mode', 'cod'),
                 status='placed'
             )

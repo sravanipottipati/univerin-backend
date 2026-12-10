@@ -80,6 +80,8 @@ class Order(models.Model):
     delivery_address = models.TextField()
     delivery_latitude = models.FloatField(null=True, blank=True)
     delivery_longitude = models.FloatField(null=True, blank=True)
+    # Optional number of the person receiving the order (blank = the buyer).
+    receiver_phone   = models.CharField(max_length=10, blank=True, default='')
     instructions     = models.TextField(blank=True, null=True)
     payment_mode          = models.CharField(max_length=10, choices=PAYMENT_CHOICES, default='cod')
     client_request_id     = models.UUIDField(null=True, blank=True, db_index=True)

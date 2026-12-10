@@ -7,6 +7,7 @@ from django.utils import timezone
 from django.db import transaction
 
 from .models import Order, DeliveryOffer
+from .receiver_phone import contact_phone
 from .views import create_notification
 from delivery_partner.models import DeliveryPartner
 from django.db.models import Sum
@@ -496,6 +497,9 @@ class DPMyActiveOrderView(APIView):
             'delivery_address': order.delivery_address,
             'delivery_latitude': order.delivery_latitude,
             'delivery_longitude': order.delivery_longitude,
+            'customer_name': order.buyer.full_name if order.buyer_id else '',
+            'contact_phone': contact_phone(order),
+            'is_receiver_phone': bool(order.receiver_phone),
             'items': [
                 {
                     'product_name': (

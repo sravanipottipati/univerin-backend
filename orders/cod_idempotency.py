@@ -84,6 +84,10 @@ def cod_request_fingerprint(data):
         ),
         "instructions": data.get("instructions", ""),
     }
+    # Added Dec 2026. Only part of the fingerprint when given, so requests
+    # without it keep the same fingerprint as before.
+    if data.get("receiver_phone"):
+        canonical["receiver_phone"] = data["receiver_phone"]
 
     encoded = json.dumps(
         canonical,

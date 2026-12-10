@@ -40,6 +40,7 @@ class PlaceOrderSerializer(serializers.Serializer):
         required=False, min_value=-180, max_value=180
     )
     instructions = serializers.CharField(required=False, allow_blank=True)
+    receiver_phone = serializers.CharField(required=False, allow_blank=True, allow_null=True, default='')
     payment_mode = serializers.ChoiceField(choices=['cod', 'online'], default='cod')
     delivery_fee = serializers.DecimalField(max_digits=8, decimal_places=2, required=False, default=0)
     total        = serializers.DecimalField(max_digits=10, decimal_places=2, required=False, default=0)
@@ -61,6 +62,13 @@ class PlaceOrderSerializer(serializers.Serializer):
             })
 
         return attrs
+
+    def validate_receiver_phone(self, value):
+        from .receiver_phone import clean_receiver_phone
+        try:
+            return clean_receiver_phone(value)
+        except ValueError as exc:
+            raise serializers.ValidationError(str(exc))
 
     def validate_items(self, items):
         if not items:
@@ -90,5 +98,5 @@ class OrderSerializer(serializers.ModelSerializer):
     class Meta:
         model = Order
         fields = ['id', 'order_number', 'buyer_name', 'buyer_phone', 'shop_name', 'vendor_id', 'status', 'total_amount', 'commission_rate', 'commission_amount', 'tcs_amount',
-                  'platform_fee', 'delivery_fee', 'gst_on_delivery', 'delivery_address', 'instructions',
+                  'platform_fee', 'delivery_fee', 'gst_on_delivery', 'delivery_address', 'receiver_phone', 'instructions',
                   'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'vendor_gstin', 'dp_status', 'delivery_partner']

@@ -174,6 +174,12 @@ def create_razorpay_only(request):
             status=400,
         )
 
+    from .receiver_phone import clean_receiver_phone
+    try:
+        receiver_phone = clean_receiver_phone(data.get('receiver_phone'))
+    except ValueError as exc:
+        return Response({'error': str(exc)}, status=400)
+
     latitude = data.get('delivery_latitude')
     longitude = data.get('delivery_longitude')
 
@@ -193,6 +199,7 @@ def create_razorpay_only(request):
         'delivery_latitude': float(latitude),
         'delivery_longitude': float(longitude),
         'notes': str(data.get('notes') or ''),
+        'receiver_phone': receiver_phone,
         'items': [
             {
                 'product_id': str(item['product'].pk),
@@ -585,6 +592,7 @@ def _create_order_from_verified_checkout(
                 delivery_latitude=snapshot['delivery_latitude'],
                 delivery_longitude=snapshot['delivery_longitude'],
                 instructions=snapshot.get('notes', ''),
+                receiver_phone=snapshot.get('receiver_phone', ''),
                 payment_mode='online',
                 payment_status='paid',
                 razorpay_order_id=razorpay_order_id,
