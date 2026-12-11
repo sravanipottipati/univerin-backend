@@ -68,6 +68,7 @@ INSTALLED_APPS = [
     'wallet',
     'delivery_partner',
     'billing',
+    'adminpanel',
 ]
 
 MIDDLEWARE = [
@@ -152,6 +153,7 @@ CORS_ALLOW_HEADERS = [
     'user-agent',
     'x-csrftoken',
     'x-requested-with',
+    'x-admin-csrf',  # admin website, see adminpanel/auth.py
 ]
 
 # REST Framework
@@ -312,3 +314,7 @@ if SENTRY_DSN:
 # Billing phase 1 (Dec 2026): new pricing engine. Off until the founder and the
 # CA approve the rules; turn on with BILLING_V2_ENABLED=True in Railway.
 BILLING_V2_ENABLED = os.environ.get('BILLING_V2_ENABLED', 'False') == 'True'
+
+
+# Admin & operations website (Dec 2026): where invitation links point.
+ADMIN_PORTAL_URL = os.environ.get('ADMIN_PORTAL_URL', 'https://univerin.in/admin')

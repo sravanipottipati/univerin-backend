@@ -1,0 +1,178 @@
+"""UNIVERIN admin & operations system, Phase A (Dec 2026).
+
+Admin accounts are kept apart from buyer, seller and delivery partner accounts:
+they have their own email login, password, authenticator (TOTP) secret,
+sessions and audit trail. There is no public sign-up: the first Super Admin is
+created by a one-time server command, everyone else by invitation.
+"""
+import uuid
+
+from django.contrib.auth.hashers import check_password, make_password
+from django.db import models
+from django.utils import timezone
+
+
+class AdminRole(models.Model):
+    """What an admin may do. `permissions` holds permission keys; '*' = all."""
+    SUPER_ADMIN = 'super_admin'
+
+    key = models.SlugField(max_length=50, unique=True)
+    name = models.CharField(max_length=100)
+    description = models.TextField(blank=True, default='')
+    # Lower level = more senior. An admin may only invite roles of a higher level.
+    level = models.PositiveSmallIntegerField(default=30)
+    permissions = models.JSONField(default=list)
+    is_system = models.BooleanField(default=False)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['level', 'name']
+
+    def __str__(self):
+        return self.name
+
+    def allows(self, permission):
+        return '*' in self.permissions or permission in self.permissions
+
+
+class AdminAccount(models.Model):
+    STATUS_ACTIVE = 'active'
+    STATUS_SUSPENDED = 'suspended'
+    STATUS_CHOICES = ((STATUS_ACTIVE, 'Active'), (STATUS_SUSPENDED, 'Suspended'))
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField(unique=True)
+    full_name = models.CharField(max_length=120)
+    phone_number = models.CharField(max_length=15, blank=True, default='')
+    designation = models.CharField(max_length=120, blank=True, default='')
+    role = models.ForeignKey(AdminRole, on_delete=models.PROTECT, related_name='accounts')
+    status = models.CharField(max_length=12, choices=STATUS_CHOICES, default=STATUS_ACTIVE)
+
+    # Which records the admin may see. Phase B replaces town names with
+    # region and town records.
+    scope_all = models.BooleanField(default=False)
+    scope_towns = models.JSONField(default=list, blank=True)
+
+    password_hash = models.CharField(max_length=256)
+    totp_secret_encrypted = models.TextField(blank=True, default='')
+    totp_confirmed = models.BooleanField(default=False)
+    last_totp_step = models.BigIntegerField(default=0)   # blocks reusing one code
+
+    failed_logins = models.PositiveSmallIntegerField(default=0)
+    locked_until = models.DateTimeField(null=True, blank=True)
+    last_login_at = models.DateTimeField(null=True, blank=True)
+
+    invited_by = models.ForeignKey('self', null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='invited_admins')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['full_name']
+
+    def __str__(self):
+        return f'{self.full_name} <{self.email}> ({self.role.key})'
+
+    # DRF expects these on request.user
+    is_authenticated = True
+    is_anonymous = False
+
+    @property
+    def is_active(self):
+        return self.status == self.STATUS_ACTIVE
+
+    @property
+    def is_super_admin(self):
+        return self.role.key == AdminRole.SUPER_ADMIN
+
+    def set_password(self, raw):
+        self.password_hash = make_password(raw)
+
+    def check_password(self, raw):
+        return bool(self.password_hash) and check_password(raw, self.password_hash)
+
+    def is_locked(self):
+        return bool(self.locked_until and self.locked_until > timezone.now())
+
+    def can(self, permission):
+        return self.is_active and self.role.allows(permission)
+
+    def sees_town(self, town):
+        if self.scope_all:
+            return True
+        wanted = (town or '').strip().lower()
+        return any(wanted == (t or '').strip().lower() for t in self.scope_towns)
+
+
+class AdminInvitation(models.Model):
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    email = models.EmailField()
+    full_name = models.CharField(max_length=120)
+    phone_number = models.CharField(max_length=15, blank=True, default='')
+    designation = models.CharField(max_length=120, blank=True, default='')
+    role = models.ForeignKey(AdminRole, on_delete=models.PROTECT)
+    scope_all = models.BooleanField(default=False)
+    scope_towns = models.JSONField(default=list, blank=True)
+    token_hash = models.CharField(max_length=64, unique=True)   # sha256 of the link token
+    expires_at = models.DateTimeField()
+    invited_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.SET_NULL,
+                                   related_name='invitations_sent')
+    accepted_at = models.DateTimeField(null=True, blank=True)
+    accepted_account = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.SET_NULL,
+                                         related_name='+')
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def is_usable(self):
+        return (self.accepted_at is None and self.revoked_at is None
+                and self.expires_at > timezone.now())
+
+
+class AdminSession(models.Model):
+    """A signed-in browser. Only a hash of the cookie and CSRF tokens is stored."""
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    account = models.ForeignKey(AdminAccount, on_delete=models.CASCADE, related_name='sessions')
+    token_hash = models.CharField(max_length=64, unique=True)
+    csrf_hash = models.CharField(max_length=64)
+    created_at = models.DateTimeField(auto_now_add=True)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    expires_at = models.DateTimeField()               # absolute limit
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True, default='')
+    revoked_at = models.DateTimeField(null=True, blank=True)
+    revoked_reason = models.CharField(max_length=60, blank=True, default='')
+
+    class Meta:
+        ordering = ['-last_seen_at']
+
+
+class AuditLog(models.Model):
+    """Append-only record of sensitive actions. Rows are never changed or deleted."""
+    id = models.BigAutoField(primary_key=True)
+    actor = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT,
+                              related_name='+')
+    actor_email = models.CharField(max_length=254, blank=True, default='')
+    actor_role = models.CharField(max_length=50, blank=True, default='')
+    action = models.CharField(max_length=60, db_index=True)
+    entity = models.CharField(max_length=60, blank=True, default='')
+    entity_id = models.CharField(max_length=64, blank=True, default='')
+    before = models.JSONField(null=True, blank=True)
+    after = models.JSONField(null=True, blank=True)
+    reason = models.TextField(blank=True, default='')
+    ip_address = models.GenericIPAddressField(null=True, blank=True)
+    user_agent = models.CharField(max_length=300, blank=True, default='')
+    created_at = models.DateTimeField(default=timezone.now, db_index=True)
+
+    class Meta:
+        ordering = ['-id']
+
+    def save(self, *args, **kwargs):
+        if self.pk is not None and AuditLog.objects.filter(pk=self.pk).exists():
+            raise PermissionError('Audit log entries cannot be changed.')
+        super().save(*args, **kwargs)
+
+    def delete(self, *args, **kwargs):
+        raise PermissionError('Audit log entries cannot be deleted.')

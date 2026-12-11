@@ -15,6 +15,7 @@ urlpatterns = [
     path('api/orders/',   include('orders.urls')),
     path('api/wallet/',   include('wallet.urls')),
     path('api/billing/',  include('billing.urls')),
+    path('api/admin-panel/', include('adminpanel.urls')),
     path('api/', include('delivery_partner.urls')),
     path('ping/',          ping),
 ] + static(settings.MEDIA_URL, document_root=settings.MEDIA_ROOT)
