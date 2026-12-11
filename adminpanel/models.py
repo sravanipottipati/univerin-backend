@@ -176,3 +176,49 @@ class AuditLog(models.Model):
 
     def delete(self, *args, **kwargs):
         raise PermissionError('Audit log entries cannot be deleted.')
+
+
+class AdminSetting(models.Model):
+    """Settings the Super Admin changes from the admin website (e.g. refund limits)."""
+    key = models.SlugField(primary_key=True, max_length=60)
+    value = models.JSONField(default=dict)
+    updated_at = models.DateTimeField(auto_now=True)
+    updated_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+
+    def __str__(self):
+        return self.key
+
+
+class OrderNote(models.Model):
+    """Internal note on an order. Only admins see these."""
+    order = models.ForeignKey('orders.Order', on_delete=models.CASCADE, related_name='admin_notes')
+    author = models.ForeignKey(AdminAccount, on_delete=models.PROTECT, related_name='+')
+    text = models.TextField()
+    escalated = models.BooleanField(default=False)
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class RefundDecision(models.Model):
+    """The admin side of a buyer's refund request: who recommended, who decided, how it was paid."""
+    STAGE_RECOMMENDED = 'recommended'
+    STAGE_APPROVED = 'approved'
+    STAGE_REJECTED = 'rejected'
+    STAGE_PAID = 'paid'
+    STAGES = ((STAGE_RECOMMENDED, 'Sent for higher approval'), (STAGE_APPROVED, 'Approved'),
+              (STAGE_REJECTED, 'Rejected'), (STAGE_PAID, 'Paid'))
+
+    refund = models.OneToOneField('orders.Refund', on_delete=models.CASCADE, related_name='admin_decision')
+    stage = models.CharField(max_length=12, choices=STAGES)
+    amount = models.DecimalField(max_digits=10, decimal_places=2)
+    recommended_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    recommended_at = models.DateTimeField(null=True, blank=True)
+    recommend_reason = models.TextField(blank=True, default='')
+    decided_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.TextField(blank=True, default='')
+    paid_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_reference = models.CharField(max_length=100, blank=True, default='')
