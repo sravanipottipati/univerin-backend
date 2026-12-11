@@ -52,6 +52,7 @@ class AdminAccount(models.Model):
     # region and town records.
     scope_all = models.BooleanField(default=False)
     scope_towns = models.JSONField(default=list, blank=True)
+    scope_regions = models.JSONField(default=list, blank=True)  # Region ids; covers every town in them
 
     password_hash = models.CharField(max_length=256)
     totp_secret_encrypted = models.TextField(blank=True, default='')
@@ -97,11 +98,19 @@ class AdminAccount(models.Model):
     def can(self, permission):
         return self.is_active and self.role.allows(permission)
 
-    def sees_town(self, town):
+    def town_names(self):
+        """Every town this admin covers (lower-case), or None for all towns."""
         if self.scope_all:
-            return True
-        wanted = (town or '').strip().lower()
-        return any(wanted == (t or '').strip().lower() for t in self.scope_towns)
+            return None
+        names = {(t or '').strip().lower() for t in self.scope_towns if t}
+        if self.scope_regions:
+            names |= {n.lower() for n in Town.objects.filter(region_id__in=self.scope_regions)
+                      .values_list('name', flat=True)}
+        return names
+
+    def sees_town(self, town):
+        names = self.town_names()
+        return names is None or (town or '').strip().lower() in names
 
 
 class AdminInvitation(models.Model):
@@ -113,6 +122,7 @@ class AdminInvitation(models.Model):
     role = models.ForeignKey(AdminRole, on_delete=models.PROTECT)
     scope_all = models.BooleanField(default=False)
     scope_towns = models.JSONField(default=list, blank=True)
+    scope_regions = models.JSONField(default=list, blank=True)  # Region ids; covers every town in them
     token_hash = models.CharField(max_length=64, unique=True)   # sha256 of the link token
     expires_at = models.DateTimeField()
     invited_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.SET_NULL,
@@ -222,3 +232,57 @@ class RefundDecision(models.Model):
     paid_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
     paid_at = models.DateTimeField(null=True, blank=True)
     paid_reference = models.CharField(max_length=100, blank=True, default='')
+
+
+
+class Region(models.Model):
+    """A group of towns (founder's document, section 6)."""
+    name = models.CharField(max_length=80, unique=True)
+    state = models.CharField(max_length=80, default='Andhra Pradesh')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class Town(models.Model):
+    STATUS_PLANNED, STATUS_LAUNCHING, STATUS_LIVE, STATUS_PAUSED = 'planned', 'launching', 'live', 'paused'
+    STATUSES = ((STATUS_PLANNED, 'Planned'), (STATUS_LAUNCHING, 'Launching soon'),
+                (STATUS_LIVE, 'Live'), (STATUS_PAUSED, 'Paused'))
+
+    # Matches Vendor.town / User.town text (case-insensitive).
+    name = models.CharField(max_length=100, unique=True)
+    region = models.ForeignKey(Region, null=True, blank=True, on_delete=models.SET_NULL, related_name='towns')
+    district = models.CharField(max_length=80, blank=True, default='')
+    status = models.CharField(max_length=12, choices=STATUSES, default=STATUS_LIVE)
+    launched_on = models.DateField(null=True, blank=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['name']
+
+    def __str__(self):
+        return self.name
+
+
+class BuyerHold(models.Model):
+    """A buyer suspended from placing orders. Removing the row lifts the hold;
+    the audit log keeps the history."""
+    user = models.OneToOneField('users.User', on_delete=models.CASCADE, related_name='admin_hold')
+    reason = models.TextField()
+    created_by = models.ForeignKey(AdminAccount, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+
+
+class BuyerNote(models.Model):
+    """Support note about a buyer. Only admins see these."""
+    user = models.ForeignKey('users.User', on_delete=models.CASCADE, related_name='admin_buyer_notes')
+    author = models.ForeignKey(AdminAccount, on_delete=models.PROTECT, related_name='+')
+    text = models.TextField()
+    created_at = models.DateTimeField(default=timezone.now)
+
+    class Meta:
+        ordering = ['-created_at']

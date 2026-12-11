@@ -35,8 +35,9 @@ def town_q(field, towns):
 
 
 def allowed_towns(admin):
-    """None means every town."""
-    return None if admin.scope_all else [t for t in admin.scope_towns if t]
+    """None means every town (towns given directly plus every town in the admin's regions)."""
+    names = admin.town_names()
+    return None if names is None else sorted(names)
 
 
 def money(v):

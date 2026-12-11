@@ -19,7 +19,7 @@ from rest_framework.views import APIView
 
 from .auth import (ABSOLUTE_TIMEOUT, AdminPermission, AdminSessionAuthentication, audit,
                    clear_session_cookie, client_ip, set_session_cookie, user_agent)
-from .models import AdminAccount, AdminInvitation, AdminRole, AdminSession, AuditLog
+from .models import AdminAccount, AdminInvitation, AdminRole, AdminSession, AuditLog, Region, Town
 from .security import (decrypt_secret, encrypt_secret, hash_token, new_token, new_totp_secret,
                        otpauth_uri, verify_totp)
 
@@ -42,6 +42,7 @@ def account_json(a):
         'designation': a.designation, 'status': a.status,
         'role': {'key': a.role.key, 'name': a.role.name, 'level': a.role.level},
         'permissions': a.role.permissions, 'scope_all': a.scope_all, 'scope_towns': a.scope_towns,
+        'scope_regions': [{'id': r.id, 'name': r.name} for r in Region.objects.filter(id__in=a.scope_regions or [])],
         'two_factor': a.totp_confirmed,
         'last_login_at': a.last_login_at.isoformat() if a.last_login_at else None,
         'created_at': a.created_at.isoformat() if a.created_at else None,
@@ -74,11 +75,14 @@ def too_many_ip_failures(request):
                                    created_at__gte=since).count() >= IP_FAILURE_LIMIT
 
 
-def scope_within(actor, scope_all, towns):
-    """Can `actor` hand out this scope?"""
+def scope_within(actor, scope_all, towns, regions=()):
+    """Can `actor` hand out this scope? A region counts as all of its towns."""
     if actor.scope_all:
         return True
     if scope_all:
+        return False
+    # Only regions the actor holds; a region may gain towns later.
+    if not set(regions or []) <= set(actor.scope_regions or []):
         return False
     return all(actor.sees_town(t) for t in towns)
 
@@ -229,7 +233,7 @@ class AdminsView(AdminView):
         rows = AdminAccount.objects.select_related('role')
         if not me.is_super_admin:
             rows = [a for a in rows.filter(role__level__gt=me.role.level)
-                    if a.id == me.id or scope_within(me, a.scope_all, a.scope_towns)]
+                    if a.id == me.id or scope_within(me, a.scope_all, a.scope_towns, a.scope_regions)]
         return Response({'admins': [account_json(a) for a in rows]})
 
 
@@ -243,7 +247,7 @@ class AdminStatusView(AdminView):
         if not target:
             return Response({'error': 'Not found'}, status=404)
         if target.id == request.user.id or target.role.level <= request.user.role.level \
-                or not scope_within(request.user, target.scope_all, target.scope_towns):
+                or not scope_within(request.user, target.scope_all, target.scope_towns, target.scope_regions):
             return Response({'error': 'You cannot change this admin.'}, status=403)
         reason = (request.data.get('reason') or '').strip()
         if not reason:
@@ -269,6 +273,7 @@ class InvitationsView(AdminView):
         return Response({'invitations': [{
             'id': str(i.id), 'email': i.email, 'full_name': i.full_name, 'role': i.role.name,
             'scope_all': i.scope_all, 'scope_towns': i.scope_towns,
+            'scope_regions': [r.name for r in Region.objects.filter(id__in=i.scope_regions or [])],
             'status': 'accepted' if i.accepted_at else 'revoked' if i.revoked_at else 'expired' if i.expires_at <= now else 'pending',
             'expires_at': i.expires_at.isoformat(), 'invited_by': getattr(i.invited_by, 'email', None),
         } for i in rows[:200]]})
@@ -283,13 +288,19 @@ class InvitationsView(AdminView):
         role = AdminRole.objects.filter(key=d.get('role')).first()
         scope_all = bool(d.get('scope_all'))
         towns = [t.strip() for t in (d.get('scope_towns') or []) if isinstance(t, str) and t.strip()]
+        try:
+            regions = sorted({int(r) for r in (d.get('scope_regions') or [])})
+        except (TypeError, ValueError):
+            return Response({'error': 'Unknown region.'}, status=400)
         if not email or '@' not in email or not full_name:
             return Response({'error': 'Name and a valid email are needed.'}, status=400)
         if not role or role.level <= me.role.level:
             return Response({'error': 'You can only invite roles below your own.'}, status=403)
-        if not scope_all and not towns:
-            return Response({'error': 'Choose at least one town, or all towns.'}, status=400)
-        if not scope_within(me, scope_all, towns):
+        if regions and Region.objects.filter(id__in=regions).count() != len(regions):
+            return Response({'error': 'Unknown region.'}, status=400)
+        if not scope_all and not towns and not regions:
+            return Response({'error': 'Choose at least one town or region, or all towns.'}, status=400)
+        if not scope_within(me, scope_all, towns, regions):
             return Response({'error': 'You can only give access to your own towns.'}, status=403)
         if AdminAccount.objects.filter(email__iexact=email, totp_confirmed=True).exists():
             return Response({'error': 'An admin with this email already exists.'}, status=400)
@@ -300,10 +311,10 @@ class InvitationsView(AdminView):
             inv = AdminInvitation.objects.create(
                 email=email, full_name=full_name, phone_number=(d.get('phone_number') or '')[:15],
                 designation=(d.get('designation') or '')[:120], role=role, scope_all=scope_all,
-                scope_towns=towns, token_hash=hash_token(token), invited_by=me,
+                scope_towns=towns, scope_regions=regions, token_hash=hash_token(token), invited_by=me,
                 expires_at=timezone.now() + timedelta(days=INVITE_DAYS))
             audit(request, 'admin_invited', entity='invitation', entity_id=inv.id,
-                  after={'email': email, 'role': role.key, 'scope_all': scope_all, 'towns': towns})
+                  after={'email': email, 'role': role.key, 'scope_all': scope_all, 'towns': towns, 'regions': regions})
         # No email service is set up yet: the inviter shares this link privately.
         return Response({'id': str(inv.id), 'invite_link': f'{portal_url()}/accept?token={token}',
                          'expires_at': inv.expires_at.isoformat()}, status=201)
@@ -361,6 +372,7 @@ class AcceptInvitationView(PublicView):
                 account = AdminAccount(email=inv.email)
             account.full_name, account.phone_number, account.designation = inv.full_name, inv.phone_number, inv.designation
             account.role, account.scope_all, account.scope_towns = inv.role, inv.scope_all, inv.scope_towns
+            account.scope_regions = inv.scope_regions
             account.invited_by, account.status = inv.invited_by, AdminAccount.STATUS_ACTIVE
             account.set_password(password)
             account.totp_secret_encrypted, account.totp_confirmed = encrypt_secret(secret), False

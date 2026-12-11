@@ -142,6 +142,12 @@ class PlaceOrderView(APIView):
                 {'error': 'Only buyers can place orders'},
                 status=status.HTTP_403_FORBIDDEN
             )
+        from adminpanel.models import BuyerHold
+        if BuyerHold.objects.filter(user_id=request.user.id).exists():
+            return Response(
+                {'error': 'Your account is on hold. Please contact UNIVERIN support from Help.'},
+                status=status.HTTP_403_FORBIDDEN
+            )
         from users.play_review_otp import is_restricted_review_account
 
         if is_restricted_review_account(request.user.phone_number):

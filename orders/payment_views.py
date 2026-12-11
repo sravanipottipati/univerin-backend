@@ -142,6 +142,13 @@ def create_razorpay_only(request):
             status=403,
         )
 
+    from adminpanel.models import BuyerHold
+    if BuyerHold.objects.filter(user_id=request.user.id).exists():
+        return Response(
+            {'error': 'Your account is on hold. Please contact UNIVERIN support from Help.'},
+            status=403,
+        )
+
     from vendors.models import Vendor
     from orders.models import RazorpayCheckout
     from orders.checkout_pricing import calculate_checkout_total

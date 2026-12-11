@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import dashboard, orders_admin, partners, restaurants, views
+from . import buyers, dashboard, geography, orders_admin, partners, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -19,6 +19,15 @@ urlpatterns = [
     path('invitations/<uuid:invitation_id>/revoke/', views.RevokeInvitationView.as_view()),
     path('audit/', views.AuditLogView.as_view()),
     path('dashboard/', dashboard.DashboardView.as_view()),
+    path('geography/', geography.GeographyView.as_view()),
+    path('buyers/', buyers.BuyersView.as_view()),
+    path('buyers/<uuid:buyer_id>/', buyers.BuyerDetailView.as_view()),
+    path('buyers/<uuid:buyer_id>/notes/', buyers.BuyerNoteView.as_view()),
+    path('buyers/<uuid:buyer_id>/<str:action>/', buyers.BuyerHoldView.as_view()),
+    path('regions/', geography.RegionsView.as_view()),
+    path('regions/<int:region_id>/', geography.RegionDetailView.as_view()),
+    path('towns/', geography.TownsView.as_view()),
+    path('towns/<int:town_id>/', geography.TownDetailView.as_view()),
     path('orders/', orders_admin.OrdersView.as_view()),
     path('orders/<uuid:order_id>/', orders_admin.OrderDetailView.as_view()),
     path('orders/<uuid:order_id>/notes/', orders_admin.OrderNoteView.as_view()),
