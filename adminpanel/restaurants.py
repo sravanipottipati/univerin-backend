@@ -1,0 +1,184 @@
+"""Phase C: restaurant management.
+
+List, search and inspect restaurants in the admin's towns, and approve,
+reject, suspend (hide from buyers) or reinstate them. Every change needs a
+reason and is written to the audit log.
+
+Buyers only see a restaurant when status='approved' and is_visible=True
+(vendors/views.py), so "suspend" sets is_visible=False and leaves the seller's
+own account and past orders alone.
+"""
+from datetime import timedelta
+
+from django.core.paginator import Paginator
+from django.db import transaction
+from django.db.models import Case, Count, DecimalField, IntegerField, Q, Sum, Value, When
+from django.db.models.functions import Coalesce
+from django.utils import timezone
+from rest_framework.response import Response
+
+from orders.models import Order
+from vendors.models import Vendor
+
+from .auth import AdminPermission, audit
+from .models import AuditLog
+from .dashboard import FAILED_STATUSES, allowed_towns, money, town_q
+from .views import AdminView
+
+MONEY = DecimalField(max_digits=14, decimal_places=2)
+PAGE_SIZE = 25
+ACTIONS = {
+    # action: (statuses it can start from, fields it sets)
+    'approve': ({'pending', 'rejected'}, {'status': 'approved'}),
+    'reject': ({'pending', 'approved'}, {'status': 'rejected'}),
+    'suspend': (None, {'is_visible': False, 'is_open': False}),
+    'reinstate': (None, {'is_visible': True}),
+}
+
+
+def mask(value, keep=4):
+    value = (value or '').strip()
+    if not value:
+        return ''
+    return '•' * max(len(value) - keep, 0) + value[-keep:]
+
+
+def image_url(field):
+    try:
+        return field.url if field else None
+    except Exception:  # missing file or storage not configured
+        return None
+
+
+def state(v):
+    if v.status != 'approved':
+        return v.status                       # pending / rejected
+    if not v.is_visible:
+        return 'suspended'
+    return 'open' if v.is_open else 'closed'
+
+
+def visible_vendors(admin):
+    qs = Vendor.objects.select_related('user')
+    towns = allowed_towns(admin)
+    return qs if towns is None else qs.filter(town_q('town', towns))
+
+
+def row(v):
+    return {
+        'id': str(v.id), 'shop_name': v.shop_name, 'category': v.get_category_display(), 'town': v.town,
+        'state': state(v), 'owner': v.user.full_name, 'phone_number': v.phone_number,
+        'rating': round(v.rating or 0, 1), 'total_reviews': v.total_reviews,
+        'fssai': bool(v.fssai_number), 'created_at': v.created_at.isoformat(),
+    }
+
+
+class RestaurantsView(AdminView):
+    permission_classes = [AdminPermission.require('restaurants.view')]
+
+    def get(self, request):
+        qs = visible_vendors(request.user)
+        p = request.query_params
+        town = (p.get('town') or '').strip()
+        if town:
+            if not request.user.sees_town(town):
+                return Response({'error': 'You do not have access to this town.'}, status=403)
+            qs = qs.filter(town__iexact=town)
+        q = (p.get('q') or '').strip()
+        if q:
+            qs = qs.filter(Q(shop_name__icontains=q) | Q(phone_number__icontains=q) | Q(user__full_name__icontains=q))
+        st = p.get('state')
+        if st == 'pending':
+            qs = qs.filter(status='pending')
+        elif st == 'rejected':
+            qs = qs.filter(status='rejected')
+        elif st == 'suspended':
+            qs = qs.filter(status='approved', is_visible=False)
+        elif st == 'live':
+            qs = qs.filter(status='approved', is_visible=True)
+        counts = visible_vendors(request.user).aggregate(
+            all=Count('id'), pending=Count('id', filter=Q(status='pending')),
+            live=Count('id', filter=Q(status='approved', is_visible=True)),
+            suspended=Count('id', filter=Q(status='approved', is_visible=False)),
+            rejected=Count('id', filter=Q(status='rejected')))
+        # Waiting-for-approval first, then newest.
+        # Restaurants waiting for approval first, then by name.
+        qs = qs.order_by(Case(When(status='pending', then=0), default=1, output_field=IntegerField()), 'shop_name')
+        page = Paginator(qs, PAGE_SIZE).get_page(p.get('page') or 1)
+        return Response({'restaurants': [row(v) for v in page], 'counts': counts,
+                         'page': page.number, 'pages': page.paginator.num_pages, 'total': page.paginator.count})
+
+
+class RestaurantDetailView(AdminView):
+    permission_classes = [AdminPermission.require('restaurants.view')]
+
+    def get(self, request, vendor_id):
+        v = visible_vendors(request.user).filter(id=vendor_id).first()
+        if not v:
+            return Response({'error': 'Not found'}, status=404)
+        since = timezone.now() - timedelta(days=30)
+        orders = Order.objects.filter(vendor=v).filter(Q(payment_mode='cod') | Q(payment_status='paid'))
+        agg = orders.filter(created_at__gte=since).aggregate(
+            orders=Count('id'), failed=Count('id', filter=Q(status__in=FAILED_STATUSES)),
+            rejected=Count('id', filter=Q(status='rejected')),
+            sales=Coalesce(Sum('total_amount', filter=~Q(status__in=FAILED_STATUSES)), Value(0), output_field=MONEY))
+        recent = orders.order_by('-created_at')[:10]
+        history = list(
+            AuditLog.objects.filter(entity='restaurant', entity_id=str(v.id)).order_by('-id')[:20]
+            .values('created_at', 'actor_email', 'action', 'reason'))
+        data = row(v)
+        data.update({
+            'description': v.description or '', 'address': v.address, 'state_name': v.state,
+            'owner_phone': v.user.phone_number, 'owner_email': v.user.email or '',
+            'opening_time': v.opening_time, 'closing_time': v.closing_time, 'weekly_off': v.weekly_off,
+            'delivery_type': v.get_delivery_type_display(), 'delivery_radius_km': v.delivery_radius,
+            'estimated_delivery_time': v.estimated_delivery_time, 'min_order': money(v.min_order),
+            'banner': image_url(v.banner_image),
+            'location': {'lat': v.latitude, 'lng': v.longitude} if v.latitude and v.longitude else None,
+            'compliance': {
+                'fssai_number': v.fssai_number or '', 'fssai_certificate': image_url(v.fssai_certificate),
+                'gstin': v.gstin or '', 'pan': mask(v.pan, 4),
+                'bank_name': v.bank_name or '', 'bank_account_name': v.bank_account_name or '',
+                'bank_account': mask(v.bank_account_number, 4), 'ifsc': v.bank_ifsc_code or '',
+            },
+            'last_30_days': {
+                'orders': agg['orders'], 'sales': money(agg['sales']), 'rejected_by_restaurant': agg['rejected'],
+                'cancel_rate': round(agg['failed'] / agg['orders'] * 100, 1) if agg['orders'] else 0.0,
+            },
+            'recent_orders': [{'order_number': o.order_number, 'status': o.status, 'total': money(o.total_amount),
+                               'created_at': o.created_at.isoformat()} for o in recent],
+            'history': [{'at': h['created_at'].isoformat(), 'by': h['actor_email'], 'action': h['action'],
+                         'reason': h['reason']} for h in history],
+            'can_manage': request.user.can('restaurants.manage'),
+        })
+        return Response(data)
+
+
+class RestaurantActionView(AdminView):
+    permission_classes = [AdminPermission.require('restaurants.manage')]
+
+    def post(self, request, vendor_id, action):
+        if action not in ACTIONS:
+            return Response({'error': 'Unknown action'}, status=400)
+        reason = (request.data.get('reason') or '').strip()
+        if len(reason) < 5:
+            return Response({'error': 'Please write a reason (at least 5 characters).'}, status=400)
+        allowed_from, change = ACTIONS[action]
+        with transaction.atomic():
+            v = visible_vendors(request.user).select_for_update(of=('self',)).filter(id=vendor_id).first()
+            if not v:
+                return Response({'error': 'Not found'}, status=404)
+            if allowed_from and v.status not in allowed_from:
+                return Response({'error': f'This restaurant is already {state(v)}.'}, status=400)
+            if action == 'suspend' and (v.status != 'approved' or not v.is_visible):
+                return Response({'error': 'Only a live restaurant can be suspended.'}, status=400)
+            if action == 'reinstate' and v.is_visible:
+                return Response({'error': 'This restaurant is not suspended.'}, status=400)
+            before = {'state': state(v), **{k: getattr(v, k) for k in change}}
+            for k, val in change.items():
+                setattr(v, k, val)
+            v.save(update_fields=[*change.keys(), 'updated_at'])
+            audit(request, f'restaurant_{action}', entity='restaurant', entity_id=v.id,
+                  before=before, after={'state': state(v), 'shop': v.shop_name, 'town': v.town, **change},
+                  reason=reason)
+        return Response({'ok': True, 'state': state(v)})

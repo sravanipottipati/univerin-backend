@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import dashboard, views
+from . import dashboard, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -19,4 +19,7 @@ urlpatterns = [
     path('invitations/<uuid:invitation_id>/revoke/', views.RevokeInvitationView.as_view()),
     path('audit/', views.AuditLogView.as_view()),
     path('dashboard/', dashboard.DashboardView.as_view()),
+    path('restaurants/', restaurants.RestaurantsView.as_view()),
+    path('restaurants/<uuid:vendor_id>/', restaurants.RestaurantDetailView.as_view()),
+    path('restaurants/<uuid:vendor_id>/<str:action>/', restaurants.RestaurantActionView.as_view()),
 ]
