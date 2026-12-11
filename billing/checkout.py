@@ -38,7 +38,9 @@ def checkout_v2(vendor, items, latitude, longitude):
     from orders.checkout_pricing import calculate_product_subtotal
 
     config = active_config()
-    rules = rules_from_config(config)
+    # Admin commercial rules for this restaurant (restaurant > town > region > global).
+    from .commercial import apply_rules
+    rules, applied_rules = apply_rules(rules_from_config(config), vendor)
 
     # Reuse the existing product, variant, stock and customisation checks.
     _, validated = calculate_product_subtotal(vendor, items)
@@ -70,7 +72,8 @@ def checkout_v2(vendor, items, latitude, longitude):
         'total_before_rounding': total,
         'total': total,
         'amount_paise': int(total * 100),
-        'billing': breakdown.as_dict(),
+        # The exact rule versions used are saved with the order (detail JSON).
+        'billing': {**breakdown.as_dict(), 'applied_rules': applied_rules},
         'billing_config_id': str(config.pk) if config else None,
     }
 
@@ -85,9 +88,13 @@ def order_fields(billing: dict) -> dict:
     }
 
 
-def commission_rate(billing_config_id):
+def commission_rate(billing_config_id, billing=None):
+    """The commission % used for this order: a commercial rule's, else the config's."""
     from .models import PricingConfig
     from .engine import PricingRules
+    for applied in (billing or {}).get('applied_rules') or []:
+        if applied.get('type') == 'commission_rate':
+            return Decimal(applied['value'])
     if billing_config_id:
         config = PricingConfig.objects.filter(pk=billing_config_id).first()
         if config:

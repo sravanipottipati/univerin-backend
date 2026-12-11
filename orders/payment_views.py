@@ -597,7 +597,7 @@ def _create_order_from_verified_checkout(
                 gst_on_delivery = _v2['gst_on_delivery']
                 commission_amount = _v2['commission_amount']
                 gst_on_platform = _v2['gst_on_platform']
-                commission_rate = v2_rate(snapshot.get('billing_config_id'))
+                commission_rate = v2_rate(snapshot.get('billing_config_id'), snapshot.get('billing'))
 
             order = Order.objects.create(
                 order_number=generate_order_number(vendor=vendor),

@@ -286,3 +286,57 @@ class BuyerNote(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class CommercialRule(models.Model):
+    """One version of a commercial rate for a scope (founder's document, section 8).
+
+    Precedence: restaurant > town > region > global. Rules are never edited
+    after approval; a change is a new version that replaces the old one from
+    its start date, so past orders keep the version they were priced with.
+    """
+    TYPES = (
+        ('commission_rate', 'Commission (% of food value before GST)'),
+        ('contribution_rate', 'Restaurant delivery contribution (% of food value before GST)'),
+        ('platform_fee', 'Platform fee (₹ per order, before GST)'),
+        ('mov', 'Free-delivery minimum order value (₹, food before GST)'),
+    )
+    LEVELS = (('restaurant', 'Restaurant agreement'), ('town', 'Town'), ('region', 'Region'), ('global', 'Global default'))
+    STATUSES = (('draft', 'Draft'), ('pending', 'Pending approval'), ('approved', 'Approved'),
+                ('rejected', 'Rejected'), ('cancelled', 'Cancelled'))
+
+    name = models.CharField(max_length=120)
+    rule_type = models.CharField(max_length=20, choices=TYPES)
+    level = models.CharField(max_length=12, choices=LEVELS)
+    region = models.ForeignKey(Region, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    town = models.ForeignKey(Town, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    vendor = models.ForeignKey('vendors.Vendor', null=True, blank=True, on_delete=models.PROTECT, related_name='commercial_rules')
+    value = models.DecimalField(max_digits=10, decimal_places=3)
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField(null=True, blank=True)
+    status = models.CharField(max_length=10, choices=STATUSES, default='draft')
+    version = models.PositiveIntegerField(default=1)
+    replaces = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='replaced_by')
+    change_reason = models.TextField()
+    created_by = models.ForeignKey(AdminAccount, on_delete=models.PROTECT, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+    approved_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    approved_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def scope_key(self):
+        return (self.rule_type, self.level, self.region_id, self.town_id, self.vendor_id)
+
+    def phase(self, at=None):
+        """draft / pending / scheduled / active / expired / rejected / cancelled"""
+        if self.status != 'approved':
+            return self.status
+        at = at or timezone.now()
+        if self.starts_at > at:
+            return 'scheduled'
+        if self.ends_at and self.ends_at <= at:
+            return 'expired'
+        return 'active'
