@@ -84,6 +84,12 @@ def create_notification(user, notif_type, title, message, order=None):
         return None
 
 
+
+def with_order_details(qs):
+    """Load what OrderSerializer reads in a few queries, not several per order."""
+    return (qs.select_related('vendor', 'buyer', 'review', 'return_request', 'refund__admin_decision')
+              .prefetch_related('items__product', 'items__variant'))
+
 class CodCheckoutStatusView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -336,9 +342,9 @@ class BuyerOrdersView(APIView):
     permission_classes = [IsAuthenticated]
 
     def get(self, request):
-        orders     = Order.objects.filter(buyer=request.user).order_by('-created_at')
+        orders     = list(with_order_details(Order.objects.filter(buyer=request.user)).order_by('-created_at'))
         serializer = OrderSerializer(orders, many=True)
-        return Response({'count': orders.count(), 'orders': serializer.data})
+        return Response({'count': len(orders), 'orders': serializer.data})
 
 
 class VendorOrdersView(APIView):
@@ -349,9 +355,9 @@ class VendorOrdersView(APIView):
             vendor = request.user.vendor
         except Exception:
             return Response({'error': 'You do not have a shop'}, status=400)
-        orders     = Order.objects.filter(vendor=vendor).order_by('-created_at')
+        orders     = list(with_order_details(Order.objects.filter(vendor=vendor)).order_by('-created_at'))
         serializer = OrderSerializer(orders, many=True)
-        return Response({'count': orders.count(), 'orders': serializer.data})
+        return Response({'count': len(orders), 'orders': serializer.data})
 
 
 

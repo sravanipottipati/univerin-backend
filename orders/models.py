@@ -166,6 +166,7 @@ class Notification(models.Model):
         ('new_order',        'New Order'),
         ('delivery_offer',   'New Delivery Offer'),
         ('settlement',       'Settlement'),
+        ('refund',           'Refund'),
         ('welcome',          'Welcome'),
     )
 

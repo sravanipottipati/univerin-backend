@@ -92,11 +92,19 @@ class OrderSerializer(serializers.ModelSerializer):
     def get_has_review(self, obj):
         return hasattr(obj, 'review')
 
+    refund = serializers.SerializerMethodField()
+
     def get_has_return(self, obj):
-        return hasattr(obj, 'return_request')
+        # A refund request counts too, so the app hides the Return button after one.
+        return hasattr(obj, 'return_request') or hasattr(obj, 'refund')
+
+    def get_refund(self, obj):
+        """Refund status the buyer may see. Admins' internal reasons are never sent."""
+        from orders.refund_status import buyer_refund_status
+        return buyer_refund_status(obj)
 
     class Meta:
         model = Order
         fields = ['id', 'order_number', 'buyer_name', 'buyer_phone', 'shop_name', 'vendor_id', 'status', 'total_amount', 'commission_rate', 'commission_amount', 'tcs_amount',
                   'platform_fee', 'delivery_fee', 'gst_on_delivery', 'delivery_address', 'receiver_phone', 'instructions',
-                  'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'vendor_gstin', 'dp_status', 'delivery_partner']
+                  'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'refund', 'vendor_gstin', 'dp_status', 'delivery_partner']

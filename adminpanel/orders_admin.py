@@ -18,6 +18,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 
 from orders.models import Order, Refund
+from orders.refund_status import notify_buyer_refund
 
 from .auth import AdminPermission, audit
 from .dashboard import allowed_towns, money, town_q
@@ -302,6 +303,7 @@ class RefundActionView(AdminView):
                 r.status = 'approved' if action == 'approve' else 'rejected'
                 r.admin_note = reason
                 r.save(update_fields=['status', 'admin_note', 'updated_at'])
+                notify_buyer_refund(r, 'approved' if action == 'approve' else 'not_approved')
                 audit(request, 'refund_approved' if action == 'approve' else 'refund_rejected', entity='refund',
                       entity_id=r.id, reason=reason, after={'order': order.order_number, 'amount': str(amount)})
                 return Response({'ok': True, 'stage': refund_stage(r)})
@@ -318,6 +320,7 @@ class RefundActionView(AdminView):
             d.save()
             r.status, r.completed_at = 'processed', now
             r.save(update_fields=['status', 'completed_at', 'updated_at'])
+            notify_buyer_refund(r, 'paid')
             audit(request, 'refund_paid', entity='refund', entity_id=r.id, reason=f'Reference {ref[:100]}',
                   after={'order': order.order_number, 'amount': str(d.amount), 'reference': ref[:100]})
             return Response({'ok': True, 'stage': refund_stage(r)})
