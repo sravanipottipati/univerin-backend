@@ -212,6 +212,7 @@ def create_razorpay_only(request):
                 'gst_rate': str(item['gst_rate']),
                 'line_total': str(item['line_total']),
                 'customisation': item.get('customisation') or [],
+                'pricing_mode': item.get('pricing_mode'),
             }
             for item in checkout['items']
         ],
@@ -220,6 +221,9 @@ def create_razorpay_only(request):
         'platform_fee': str(checkout['platform_fee']),
         'platform_fee_with_gst': str(checkout['platform_fee_with_gst']),
         'total': str(checkout['total']),
+        # Billing phase 1: full breakdown, present only when the new engine is on.
+        'billing': checkout.get('billing'),
+        'billing_config_id': checkout.get('billing_config_id'),
     }
 
     snapshot = json.loads(json.dumps(snapshot, cls=DjangoJSONEncoder))
@@ -554,6 +558,7 @@ def _create_order_from_verified_checkout(
                     'price': Decimal(item['price']),
                     'gst_rate': Decimal(item['gst_rate']),
                     'customisation': item.get('customisation') or [],
+                    'pricing_mode': item.get('pricing_mode'),
                 })
 
             delivery_fee = (
@@ -574,6 +579,17 @@ def _create_order_from_verified_checkout(
             tcs_amount = (
                 subtotal * Decimal('0.01')
             ).quantize(Decimal('0.01'))
+
+            billing = snapshot.get('billing')
+            if billing:
+                # Billing phase 1: money columns come from the saved breakdown.
+                from billing.checkout import order_fields, commission_rate as v2_rate
+                _v2 = order_fields(billing)
+                delivery_fee = _v2['delivery_fee']
+                gst_on_delivery = _v2['gst_on_delivery']
+                commission_amount = _v2['commission_amount']
+                gst_on_platform = _v2['gst_on_platform']
+                commission_rate = v2_rate(snapshot.get('billing_config_id'))
 
             order = Order.objects.create(
                 order_number=generate_order_number(vendor=vendor),
@@ -608,11 +624,14 @@ def _create_order_from_verified_checkout(
                     quantity=item['quantity'],
                     price=item['price'],
                     gst_rate_at_purchase=item['gst_rate'],
-                    gst_pricing_mode_at_purchase=getattr(
+                    gst_pricing_mode_at_purchase=item.get('pricing_mode') or getattr(
                         item['product'], 'gst_pricing_mode', 'exclusive'
                     ),
                     customisation=item['customisation'],
                 )
+            if billing:
+                from billing.checkout import save_for_order
+                save_for_order(order, billing, snapshot.get('billing_config_id'))
 
             locked.order = order
             locked.status = 'confirmed'

@@ -1,0 +1,7 @@
+from django.urls import path
+
+from . import views
+
+urlpatterns = [
+    path('quote/', views.checkout_quote, name='billing-quote'),
+]

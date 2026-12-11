@@ -1,0 +1,111 @@
+"""Billing phase 1: connect the pricing engine to checkout.
+
+Used only when BILLING_V2_ENABLED is on. Returns the same keys as the old
+orders.checkout_pricing.calculate_checkout_total, plus `billing` (the full
+breakdown as a dict) so the order can save it.
+
+Menu prices: sellers enter prices before GST (founder decision, Dec 2026).
+Products still marked "GST inclusive" are converted to the before-GST price
+at the restaurant GST rate, so the customer pays the same food price as today.
+"""
+from decimal import Decimal
+
+from vendors.serializers import calculate_distance
+
+from .config import active_config, rules_from_config
+from .engine import LineItem, PAISE, calculate, money
+
+
+def trusted_distance_km(vendor, latitude, longitude) -> Decimal:
+    if (latitude is None or longitude is None
+            or vendor.latitude is None or vendor.longitude is None):
+        raise ValueError('Valid delivery coordinates are required.')
+    buyer_lat, buyer_lng = float(latitude), float(longitude)
+    if not (-90 <= buyer_lat <= 90 and -180 <= buyer_lng <= 180):
+        raise ValueError('Delivery coordinates are out of range.')
+    km = calculate_distance(buyer_lat, buyer_lng, float(vendor.latitude), float(vendor.longitude))
+    return Decimal(str(km)).quantize(PAISE)
+
+
+def before_gst_price(price, pricing_mode, gst_rate) -> Decimal:
+    price = Decimal(str(price))
+    if pricing_mode == 'inclusive':
+        return money(price * Decimal('100') / (Decimal('100') + gst_rate))
+    return money(price)
+
+
+def checkout_v2(vendor, items, latitude, longitude):
+    from orders.checkout_pricing import calculate_product_subtotal
+
+    config = active_config()
+    rules = rules_from_config(config)
+
+    # Reuse the existing product, variant, stock and customisation checks.
+    _, validated = calculate_product_subtotal(vendor, items)
+
+    lines, order_items = [], []
+    for item in validated:
+        mode = getattr(item['product'], 'gst_pricing_mode', 'exclusive')
+        unit = before_gst_price(item['price'], mode, rules.restaurant_gst_rate)
+        lines.append(LineItem(unit, item['quantity']))
+        order_items.append(dict(
+            item,
+            price=unit,
+            gst_rate=rules.restaurant_gst_rate,
+            pricing_mode='exclusive',
+            line_total=money(unit * item['quantity']),
+        ))
+
+    breakdown = calculate(lines, trusted_distance_km(vendor, latitude, longitude), rules)
+    total = breakdown.customer_total
+    if total <= 0:
+        raise ValueError('Checkout amount must be positive.')
+
+    return {
+        'subtotal': breakdown.food_taxable_value + breakdown.restaurant_gst,
+        'items': order_items,
+        'delivery_fee_incl_gst': breakdown.customer_delivery_fee + breakdown.delivery_gst,
+        'platform_fee': breakdown.platform_fee,
+        'platform_fee_with_gst': breakdown.platform_fee + breakdown.platform_gst,
+        'total_before_rounding': total,
+        'total': total,
+        'amount_paise': int(total * 100),
+        'billing': breakdown.as_dict(),
+        'billing_config_id': str(config.pk) if config else None,
+    }
+
+
+def order_fields(billing: dict) -> dict:
+    """Values for the existing Order money columns, taken from the breakdown."""
+    return {
+        'delivery_fee': Decimal(billing['customer_delivery_fee']),
+        'gst_on_delivery': Decimal(billing['delivery_gst']),
+        'commission_amount': Decimal(billing['commission']),
+        'gst_on_platform': Decimal(billing['platform_gst']),
+    }
+
+
+def commission_rate(billing_config_id):
+    from .models import PricingConfig
+    from .engine import PricingRules
+    if billing_config_id:
+        config = PricingConfig.objects.filter(pk=billing_config_id).first()
+        if config:
+            return config.commission_rate
+    return PricingRules().commission_rate
+
+
+def save_for_order(order, billing: dict, billing_config_id=None):
+    """Save the breakdown with the order (once)."""
+    from .models import OrderPricingBreakdown, PricingConfig
+    config = PricingConfig.objects.filter(pk=billing_config_id).first() if billing_config_id else None
+    from django.db import models as dj
+    fields = {}
+    for f in OrderPricingBreakdown._meta.fields:
+        if f.name in billing and f.name not in ('id', 'order', 'config', 'created_at', 'detail'):
+            value = billing[f.name]
+            fields[f.name] = Decimal(value) if isinstance(f, dj.DecimalField) else value
+    saved, _ = OrderPricingBreakdown.objects.get_or_create(
+        order=order, defaults=dict(fields, config=config, detail=billing))
+    return saved
+

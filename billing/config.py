@@ -43,22 +43,3 @@ def rules_from_config(config):
     if bands:
         kwargs['delivery_bands'] = bands
     return PricingRules(**kwargs)
-
-
-def save_breakdown(order, breakdown, config=None):
-    """Store an order's breakdown once. A second call returns the saved one."""
-    from .models import OrderPricingBreakdown
-    fields = {
-        name: getattr(breakdown, name) for name in (
-            'food_value', 'restaurant_discount', 'univerin_discount', 'food_taxable_value',
-            'restaurant_gst', 'commission', 'commission_gst', 'delivery_contribution',
-            'distance_km', 'customer_delivery_fee', 'delivery_taxable_value', 'delivery_gst',
-            'platform_fee', 'platform_gst', 'customer_total', 'partner_compensation',
-            'restaurant_tds', 'restaurant_settlement', 'univerin_revenue', 'gst_liability',
-            'free_delivery', 'rules_version', 'engine_version')
-    }
-    saved, _ = OrderPricingBreakdown.objects.get_or_create(
-        order=order,
-        defaults=dict(fields, config=config, detail=breakdown.as_dict()),
-    )
-    return saved

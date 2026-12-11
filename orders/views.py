@@ -252,6 +252,17 @@ class PlaceOrderView(APIView):
 
             grand_total = pricing['total']
 
+            billing = pricing.get('billing')
+            if billing:
+                # Billing phase 1: money columns come from the saved breakdown.
+                from billing.checkout import order_fields, commission_rate as v2_rate
+                _v2 = order_fields(billing)
+                delivery_fee = _v2['delivery_fee']
+                gst_on_delivery = _v2['gst_on_delivery']
+                commission_amount = _v2['commission_amount']
+                gst_on_platform = _v2['gst_on_platform']
+                commission_rate = v2_rate(pricing.get('billing_config_id'))
+
             # Generate order number with shop initials
             from .models import generate_order_number
             order_num = generate_order_number(vendor=vendor)
@@ -287,11 +298,14 @@ class PlaceOrderView(APIView):
                     quantity=item['quantity'],
                     price=item['price'],
                     gst_rate_at_purchase=item['gst_rate'],
-                    gst_pricing_mode_at_purchase=getattr(
+                    gst_pricing_mode_at_purchase=item.get('pricing_mode') or getattr(
                         item['product'], 'gst_pricing_mode', 'exclusive'
                     ),
                     customisation=item.get('customisation') or [],
                 )
+            if billing:
+                from billing.checkout import save_for_order
+                save_for_order(order, billing, pricing.get('billing_config_id'))
             # Notify vendor about new order
             create_notification(
                 user=vendor.user,

@@ -142,6 +142,12 @@ def calculate_product_subtotal(vendor, items):
 def calculate_checkout_total(vendor, items, latitude, longitude):
     """Calculate the authoritative checkout total for online payment."""
     from decimal import ROUND_HALF_UP
+    from billing.config import billing_v2_enabled
+
+    if billing_v2_enabled():
+        # Billing phase 1 (Dec 2026): new pricing engine, off until approved.
+        from billing.checkout import checkout_v2
+        return checkout_v2(vendor, items, latitude, longitude)
 
     subtotal, validated_items = calculate_product_subtotal(vendor, items)
 
