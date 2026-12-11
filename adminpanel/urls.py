@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import dashboard, orders_admin, restaurants, views
+from . import dashboard, orders_admin, partners, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -22,6 +22,11 @@ urlpatterns = [
     path('orders/', orders_admin.OrdersView.as_view()),
     path('orders/<uuid:order_id>/', orders_admin.OrderDetailView.as_view()),
     path('orders/<uuid:order_id>/notes/', orders_admin.OrderNoteView.as_view()),
+    path('orders/<uuid:order_id>/partners/', partners.AssignablePartnersView.as_view()),
+    path('orders/<uuid:order_id>/partner/<str:action>/', partners.OrderPartnerActionView.as_view()),
+    path('partners/', partners.PartnersView.as_view()),
+    path('partners/<uuid:partner_id>/', partners.PartnerDetailView.as_view()),
+    path('partners/<uuid:partner_id>/<str:action>/', partners.PartnerActionView.as_view()),
     path('refunds/', orders_admin.RefundsView.as_view()),
     path('refunds/<uuid:refund_id>/<str:action>/', orders_admin.RefundActionView.as_view()),
     path('settings/refund-limits/', orders_admin.RefundLimitsView.as_view()),
