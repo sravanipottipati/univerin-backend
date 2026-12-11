@@ -67,6 +67,7 @@ INSTALLED_APPS = [
     'orders',
     'wallet',
     'delivery_partner',
+    'billing',
 ]
 
 MIDDLEWARE = [
@@ -306,3 +307,8 @@ if SENTRY_DSN:
         )
     except Exception as exc:  # pragma: no cover
         print(f"Sentry init skipped: {exc}")
+
+
+# Billing phase 1 (Dec 2026): new pricing engine. Off until the founder and the
+# CA approve the rules; turn on with BILLING_V2_ENABLED=True in Railway.
+BILLING_V2_ENABLED = os.environ.get('BILLING_V2_ENABLED', 'False') == 'True'
