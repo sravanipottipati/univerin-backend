@@ -7,9 +7,17 @@ from django.utils import timezone
 from .engine import PricingRules
 
 
-def billing_v2_enabled():
-    """New billing stays off until the founder and the CA approve it."""
-    return bool(getattr(settings, 'BILLING_V2_ENABLED', False))
+def billing_v2_enabled(user=None):
+    """New billing stays off until the founder and the CA approve it.
+
+    BILLING_V2_TEST_PHONES (comma-separated phone numbers in Railway) turns it
+    on for those buyers only, so the founder can try it on his own account
+    while every other buyer keeps the current billing.
+    """
+    if getattr(settings, 'BILLING_V2_ENABLED', False):
+        return True
+    phone = getattr(user, 'phone_number', None) if user is not None else None
+    return bool(phone) and phone in getattr(settings, 'BILLING_V2_TEST_PHONES', ())
 
 
 def active_config(at=None):

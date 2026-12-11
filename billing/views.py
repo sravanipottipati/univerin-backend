@@ -16,7 +16,7 @@ def checkout_quote(request):
     keeps its current bill. When on, returns the server's full breakdown; the
     app shows these numbers and never calculates money itself.
     """
-    if not billing_v2_enabled():
+    if not billing_v2_enabled(request.user):
         return Response({'enabled': False})
 
     from vendors.models import Vendor

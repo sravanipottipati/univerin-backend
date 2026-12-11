@@ -218,6 +218,7 @@ class PlaceOrderView(APIView):
                     data['items'],
                     data.get('delivery_latitude'),
                     data.get('delivery_longitude'),
+                    user=request.user,
                 )
             except (ValueError, TypeError, ArithmeticError) as exc:
                 return Response(

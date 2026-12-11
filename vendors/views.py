@@ -1,3 +1,4 @@
+from django.db.models import prefetch_related_objects
 
 def auto_geocode(address, town):
     """Convert address to GPS coordinates using Google Geocoding API"""
@@ -82,6 +83,9 @@ class NearbyShopsView(APIView):
             shops = shops.filter(category=category)
 
         shops = list(shops)
+        # Each shop's products and sizes come in 2 queries in total, not
+        # one query per product (this made the home page slow).
+        prefetch_related_objects(shops, 'products__variants')
 
         if buyer_lat and buyer_lng:
             try:
@@ -158,6 +162,8 @@ class ShopDetailView(APIView):
     def get(self, request, vendor_id):
         try:
             vendor     = Vendor.objects.get(id=vendor_id, status='approved', is_visible=True)
+            # Products and their sizes in 2 queries, not 1 per product.
+            prefetch_related_objects([vendor], 'products__variants')
             serializer = VendorSerializer(vendor, context={'request': request})
             return Response(serializer.data)
         except Vendor.DoesNotExist:
@@ -194,11 +200,11 @@ class ShopProductsView(APIView):
     def get(self, request, vendor_id):
         try:
             vendor   = Vendor.objects.get(id=vendor_id, status='approved', is_visible=True)
-            products = Product.objects.filter(vendor=vendor)
+            products = list(Product.objects.filter(vendor=vendor).prefetch_related('variants'))
             serializer = ProductSerializer(products, many=True)
             return Response({
                 'shop':     vendor.shop_name,
-                'count':    products.count(),
+                'count':    len(products),
                 'products': serializer.data
             })
         except Vendor.DoesNotExist:

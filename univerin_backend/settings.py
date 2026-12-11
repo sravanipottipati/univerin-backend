@@ -314,6 +314,9 @@ if SENTRY_DSN:
 # Billing phase 1 (Dec 2026): new pricing engine. Off until the founder and the
 # CA approve the rules; turn on with BILLING_V2_ENABLED=True in Railway.
 BILLING_V2_ENABLED = os.environ.get('BILLING_V2_ENABLED', 'False') == 'True'
+# Try the new billing on a few accounts first (e.g. the founder's phone),
+# comma-separated: BILLING_V2_TEST_PHONES=9876543210,9123456780
+BILLING_V2_TEST_PHONES = tuple(p.strip() for p in os.environ.get('BILLING_V2_TEST_PHONES', '').split(',') if p.strip())
 
 
 # Admin & operations website (Dec 2026): where invitation links point.
