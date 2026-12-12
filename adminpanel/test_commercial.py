@@ -72,7 +72,9 @@ class CommercialRuleTests(TestCase):
         rid = r.data['id']
         self.assertEqual(self.act(self.boss, rid, 'approve').status_code, 403)  # still a draft
         self.assertEqual(self.act(self.boss, rid, 'submit').status_code, 200)
-        self.assertEqual(self.act(self.boss, rid, 'approve').status_code, 200)  # self-approval allowed for Super Admin
+        self.assertEqual(self.act(self.boss, rid, 'approve').status_code, 403)  # commission: needs a second admin
+        reg = signed_in('regional_admin', scope_all=True, email='second@univerin.in')
+        self.assertEqual(self.act(reg, rid, 'approve').status_code, 200)
         rule = CommercialRule.objects.get(id=rid)
         self.assertEqual(rule.phase(), 'active')
         self.assertEqual(apply_rules(PricingRules(), self.biryani)[0].commission_rate, Decimal('8'))
@@ -83,7 +85,8 @@ class CommercialRuleTests(TestCase):
         r = self.propose(self.boss, type='commission_rate', level='town', town_id=self.nellore.id, value='7')
         rid = r.data['id']
         self.act(self.boss, rid, 'submit')
-        resp = self.act(self.boss, rid, 'approve')
+        reg = signed_in('regional_admin', scope_all=True, email='second@univerin.in')
+        resp = self.act(reg, rid, 'approve')
         self.assertEqual(resp.status_code, 400)
         self.assertIn('Conflicts', resp.data['error'])
         # A new version of the same rule replaces it instead.
@@ -92,6 +95,8 @@ class CommercialRuleTests(TestCase):
         nv = CommercialRule.objects.get(id=r.data['id'])
         self.assertEqual(nv.version, 3)
         self.act(self.boss, nv.id, 'submit')
+        # Emergency override lets the Super Admin approve his own commission change.
+        self.boss.put(API + 'settings/commercial-self-approval/', {'allowed': True}, format='json', HTTP_X_ADMIN_CSRF=csrf(self.boss))
         self.assertEqual(self.act(self.boss, nv.id, 'approve').status_code, 200)
         first.refresh_from_db()
         self.assertIsNotNone(first.ends_at)
@@ -133,3 +138,15 @@ class OrderKeepsRuleRateTests(TestCase):
         billing = {'applied_rules': [{'rule_id': 4, 'type': 'commission_rate', 'level': 'town', 'version': 2, 'value': '8.000'}]}
         self.assertEqual(commission_rate(None, billing), Decimal('8.000'))
         self.assertEqual(commission_rate(None, {}), PricingRules().commission_rate)
+
+
+@override_settings(DEBUG=False)
+class NonCommissionRulesTests(TestCase):
+    def test_super_admin_approves_own_mov_rule(self):
+        boss = signed_in('super_admin', scope_all=True)
+        r = boss.post(API + 'commercial/rules/', {'type': 'mov', 'level': 'global', 'value': '300', 'change_reason': 'Festival'},
+                      format='json', HTTP_X_ADMIN_CSRF=csrf(boss))
+        rid = r.data['id']
+        boss.post(API + f'commercial/rules/{rid}/submit/', {}, format='json', HTTP_X_ADMIN_CSRF=csrf(boss))
+        r = boss.post(API + f'commercial/rules/{rid}/approve/', {'reason': 'Festival week'}, format='json', HTTP_X_ADMIN_CSRF=csrf(boss))
+        self.assertEqual(r.status_code, 200)

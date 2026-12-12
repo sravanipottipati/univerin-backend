@@ -370,3 +370,27 @@ class Alert(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [models.Index(fields=['status', 'key'])]
+
+
+class ApprovalRequest(models.Model):
+    """An action that needs a senior admin's yes (founder's document, section 16).
+
+    Today: a Town Admin's request to suspend a restaurant (founder, 11 Dec 2026).
+    """
+    KINDS = (('restaurant_suspend', 'Suspend a restaurant'),)
+    STATUSES = (('pending', 'Waiting'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('cancelled', 'Cancelled'))
+
+    kind = models.CharField(max_length=30, choices=KINDS)
+    entity_id = models.CharField(max_length=64)
+    town = models.CharField(max_length=100, blank=True, default='')
+    title = models.CharField(max_length=200)
+    reason = models.TextField()
+    status = models.CharField(max_length=10, choices=STATUSES, default='pending')
+    requested_by = models.ForeignKey(AdminAccount, on_delete=models.PROTECT, related_name='+')
+    requested_at = models.DateTimeField(default=timezone.now)
+    decided_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.PROTECT, related_name='+')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_reason = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-requested_at']

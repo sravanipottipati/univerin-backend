@@ -321,3 +321,7 @@ BILLING_V2_TEST_PHONES = tuple(p.strip() for p in os.environ.get('BILLING_V2_TES
 
 # Admin & operations website (Dec 2026): where invitation links point.
 ADMIN_PORTAL_URL = os.environ.get('ADMIN_PORTAL_URL', 'https://univerin.in/admin')
+
+# Orders a restaurant has not accepted in this many minutes are cancelled and
+# refunded automatically (founder, 11 Dec 2026).
+AUTO_CANCEL_UNACCEPTED_MINUTES = int(os.environ.get('AUTO_CANCEL_UNACCEPTED_MINUTES', '10'))

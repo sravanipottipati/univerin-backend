@@ -117,6 +117,12 @@ def find_problems(now=None):
             title=f'Delivery partner KYC waiting: {dp.user.full_name}', town=dp.user.town or '',
             entity='partner', entity_id=str(dp.id))
 
+    from .models import ApprovalRequest
+    for req in ApprovalRequest.objects.filter(status='pending'):
+        add(f'approval:{req.id}', kind='approval_pending', severity='warning',
+            title=f'Waiting for your approval: {req.title}', detail=f'Reason: {req.reason[:150]}',
+            town=req.town, entity='restaurant', entity_id=req.entity_id)
+
     # Commercial rules: waiting for approval, or ending within 7 days.
     for rule in CommercialRule.objects.filter(status='pending'):
         add(f'rule_pending:{rule.id}', kind='approval_pending', severity='info',

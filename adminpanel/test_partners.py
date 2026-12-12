@@ -100,3 +100,23 @@ class PartnerTests(TestCase):
         c = signed_in('town_admin', towns=['Nellore'])
         r = self.post(c, f'orders/{self.order.id}/partner/assign/', partner_id=str(self.kavali.id))
         self.assertEqual(r.status_code, 403)
+
+
+@override_settings(DEBUG=False)
+class PartnerTownTests(TestCase):
+    def test_set_town_and_public_list(self):
+        from rest_framework.test import APIClient
+        from .models import Town
+        Town.objects.create(name='Rajampet')
+        Town.objects.create(name='Kodur', status='planned')
+        u = User.objects.create(full_name='DP', phone_number='9990000001', user_type='delivery_partner')
+        dp = DeliveryPartner.objects.create(user=u, status='approved')
+        self.assertEqual(APIClient().get('/api/towns/').data['towns'], ['Rajampet'])  # planned towns hidden
+        c = signed_in('super_admin', scope_all=True)
+        h = {'HTTP_X_ADMIN_CSRF': csrf(c)}
+        self.assertEqual(c.post(API + f'partners/{dp.id}/town/', {'town': 'Nowhere'}, format='json', **h).status_code, 400)
+        r = c.post(API + f'partners/{dp.id}/town/', {'town': 'rajampet'}, format='json', **h)
+        self.assertEqual(r.status_code, 200)
+        u.refresh_from_db()
+        self.assertEqual(u.town, 'Rajampet')
+        self.assertTrue(AuditLog.objects.filter(action='partner_town_set').exists())

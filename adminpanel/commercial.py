@@ -36,8 +36,23 @@ def num(v):
 
 
 def self_approval_allowed():
+    """Emergency override: may the Super Admin approve his own COMMISSION change?
+    Off unless switched on (founder, 11 Dec 2026: commission changes need a second admin)."""
     s = AdminSetting.objects.filter(key=SELF_APPROVAL_KEY).first()
-    return True if s is None else bool(s.value.get('super_admin', True))
+    return False if s is None else bool(s.value.get('super_admin', False))
+
+
+def is_senior(me):
+    return me.is_super_admin or me.role.key == 'regional_admin'
+
+
+def can_approve(rule, me):
+    """Commission: a second senior admin (Super or Regional) approves, never the proposer
+    (unless the Super Admin's override is on). Other rules: the Super Admin approves."""
+    own = rule.created_by_id == me.id
+    if rule.rule_type == 'commission_rate':
+        return is_senior(me) and (not own or (me.is_super_admin and self_approval_allowed()))
+    return me.is_super_admin
 
 
 def base_rules():
@@ -64,8 +79,9 @@ def rule_json(r, me=None):
         own = r.created_by_id == me.id
         data['can'] = {
             'submit': r.status == 'draft' and own,
-            'approve': r.status == 'pending' and me.is_super_admin and (not own or self_approval_allowed()),
-            'reject': r.status == 'pending' and me.is_super_admin,
+            'approve': r.status == 'pending' and can_approve(r, me),
+            'reject': r.status == 'pending' and (me.is_super_admin or (r.rule_type == 'commission_rate' and is_senior(me) and not own)),
+            'needs_second_admin': r.rule_type == 'commission_rate',
             'cancel': r.status in ('draft', 'pending') and (own or me.is_super_admin)
             or (r.status == 'approved' and r.phase() == 'scheduled' and me.is_super_admin),
             'new_version': r.status == 'approved' and r.phase() in ('active', 'scheduled') and me.can('commercial.manage'),

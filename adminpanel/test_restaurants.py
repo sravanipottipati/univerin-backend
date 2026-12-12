@@ -109,3 +109,45 @@ class CertificateUploadTests(TestCase):
         v.refresh_from_db()
         self.assertTrue(v.fssai_certificate)
         self.assertTrue(AuditLog.objects.filter(action='restaurant_fssai_uploaded').exists())
+
+
+@override_settings(DEBUG=False)
+class SuspendApprovalTests(TestCase):
+    def setUp(self):
+        u = User.objects.create(full_name='O', phone_number='9980000001', user_type='vendor')
+        self.v = Vendor.objects.create(user=u, shop_name='Rajampet Meals', category='restaurant', phone_number='9',
+                                       address='x', town='Rajampet')
+
+    def post(self, c, url, **body):
+        return c.post(API + url, body, format='json', HTTP_X_ADMIN_CSRF=c.get(API + 'auth/me/').data['csrf'])
+
+    def test_town_admin_request_then_senior_approves(self):
+        town = signed_in('town_admin', towns=['Rajampet'], email='t@univerin.in')
+        r = self.post(town, f'restaurants/{self.v.id}/suspend/', reason='Food safety complaint from 3 buyers')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data['requested'])
+        self.v.refresh_from_db()
+        self.assertTrue(self.v.is_visible)  # still live until approved
+        self.assertEqual(self.post(town, f'restaurants/{self.v.id}/suspend/', reason='again please').status_code, 400)
+        req = town.get(API + 'approvals/').data['requests'][0]
+        self.assertFalse(req['can_decide'])  # cannot approve own request
+        self.assertEqual(self.post(town, f"approvals/{req['id']}/approve/", reason='ok ok ok').status_code, 403)
+        boss = signed_in('super_admin', scope_all=True, email='b@univerin.in')
+        r = self.post(boss, f"approvals/{req['id']}/approve/", reason='Checked complaints')
+        self.assertEqual(r.status_code, 200)
+        self.v.refresh_from_db()
+        self.assertFalse(self.v.is_visible)
+        self.assertTrue(AuditLog.objects.filter(action='restaurant_suspend', actor__email='b@univerin.in').exists())
+
+    def test_senior_suspends_directly(self):
+        boss = signed_in('super_admin', scope_all=True)
+        r = self.post(boss, f'restaurants/{self.v.id}/suspend/', reason='Food safety complaint')
+        self.assertNotIn('requested', r.data)
+        self.v.refresh_from_db()
+        self.assertFalse(self.v.is_visible)
+
+    def test_withdraw(self):
+        town = signed_in('town_admin', towns=['Rajampet'], email='t@univerin.in')
+        self.post(town, f'restaurants/{self.v.id}/suspend/', reason='Food safety complaint')
+        rid = town.get(API + 'approvals/').data['requests'][0]['id']
+        self.assertEqual(self.post(town, f'approvals/{rid}/withdraw/').status_code, 200)

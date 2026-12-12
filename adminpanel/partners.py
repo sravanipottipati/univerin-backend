@@ -140,6 +140,8 @@ class PartnerDetailView(AdminView):
                                'status': o.status, 'dp_status': o.dp_status, 'total': money(o.total_amount),
                                'created_at': o.created_at.isoformat()} for o in recent],
             'can_manage': request.user.can('partners.manage'),
+            'town_choices': [t.name for t in __import__('adminpanel.models', fromlist=['Town']).Town.objects.order_by('name')
+                             if request.user.sees_town(t.name)] if request.user.can('partners.manage') else [],
         })
         return Response(data)
 
@@ -273,3 +275,25 @@ class OrderPartnerActionView(AdminView):
             from orders.dispatch_service import create_next_delivery_offer
             transaction.on_commit(lambda oid=order.id: create_next_delivery_offer(oid))
         return Response({'ok': True})
+
+
+class PartnerTownView(AdminView):
+    """Set a delivery partner's town (founder, 11 Dec 2026: every partner has a town)."""
+    permission_classes = [AdminPermission.require('partners.manage')]
+
+    def post(self, request, partner_id):
+        from .models import Town
+        dp = scoped_partners(request.user).select_related('user').filter(id=partner_id).first()
+        if not dp:
+            return Response({'error': 'Not found'}, status=404)
+        town = Town.objects.filter(name__iexact=(request.data.get('town') or '').strip()).first()
+        if not town:
+            return Response({'error': 'Choose one of the towns set up on Towns & regions.'}, status=400)
+        if not request.user.sees_town(town.name):
+            return Response({'error': 'This town is outside your area.'}, status=403)
+        before = dp.user.town or ''
+        dp.user.town = town.name
+        dp.user.save(update_fields=['town'])
+        audit(request, 'partner_town_set', entity='partner', entity_id=dp.id,
+              before={'town': before}, after={'town': town.name, 'name': dp.user.full_name})
+        return Response({'ok': True, 'town': town.name})

@@ -9,7 +9,9 @@ from datetime import timedelta
 from django.db.models import Count, DecimalField, Q, Sum, Value
 from django.db.models.functions import Coalesce, Lower, Trim
 from django.utils import timezone
+from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from delivery_partner.models import DeliveryPartner
 from orders.models import Order
@@ -151,3 +153,15 @@ class TownDetailView(AdminView):
         audit(request, 'town_updated', entity='town', entity_id=t.id, before=before, after={'name': t.name, **after},
               reason=(d.get('reason') or '').strip())
         return Response({'ok': True})
+
+
+class PublicTownsView(APIView):
+    """Towns UNIVERIN works in, for the apps (e.g. a delivery partner picks theirs).
+    Public: only names of live and launching towns."""
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def get(self, request):
+        names = (Town.objects.filter(status__in=(Town.STATUS_LIVE, Town.STATUS_LAUNCHING))
+                 .order_by('name').values_list('name', flat=True))
+        return Response({'towns': list(names)})

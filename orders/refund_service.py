@@ -209,7 +209,7 @@ def process_reserved_refund(refund_id):
 
 
 @transaction.atomic
-def transition_order_with_refund(order_id, *, target_status):
+def transition_order_with_refund(order_id, *, target_status, reason=None):
     """
     Atomically cancel/reject a placed order and reserve its refund.
     Does not call Razorpay.
@@ -230,7 +230,7 @@ def transition_order_with_refund(order_id, *, target_status):
     if order.payment_mode == "online":
         reserve_order_refund(
             order.pk,
-            reason=(
+            reason=reason or (
                 "Seller rejected order"
                 if target_status == "rejected"
                 else "Buyer cancelled order"

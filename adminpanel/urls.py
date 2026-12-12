@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import alerts, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import alerts, approvals, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -21,6 +21,8 @@ urlpatterns = [
     path('dashboard/', dashboard.DashboardView.as_view()),
     path('geography/', geography.GeographyView.as_view()),
     path('alerts/', alerts.AlertsView.as_view()),
+    path('approvals/', approvals.ApprovalsView.as_view()),
+    path('approvals/<int:request_id>/<str:action>/', approvals.ApprovalActionView.as_view()),
     path('alerts/<int:alert_id>/<str:action>/', alerts.AlertActionView.as_view()),
     path('reports/<str:kind>/', reports.ReportView.as_view()),
     path('commercial/rules/', commercial.RulesView.as_view()),
@@ -42,6 +44,7 @@ urlpatterns = [
     path('orders/<uuid:order_id>/partner/<str:action>/', partners.OrderPartnerActionView.as_view()),
     path('partners/', partners.PartnersView.as_view()),
     path('partners/<uuid:partner_id>/', partners.PartnerDetailView.as_view()),
+    path('partners/<uuid:partner_id>/town/', partners.PartnerTownView.as_view()),
     path('partners/<uuid:partner_id>/<str:action>/', partners.PartnerActionView.as_view()),
     path('refunds/', orders_admin.RefundsView.as_view()),
     path('refunds/<uuid:refund_id>/<str:action>/', orders_admin.RefundActionView.as_view()),

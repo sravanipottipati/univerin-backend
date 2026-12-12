@@ -3,10 +3,13 @@ import time
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
+from orders.auto_cancel import cancel_unaccepted_orders
 from orders.dispatch_service import (
     expire_due_delivery_offers,
     retry_recent_unassigned_orders,
 )
+
+AUTO_CANCEL_EVERY = 30  # seconds
 
 
 class Command(BaseCommand):
@@ -17,9 +20,20 @@ class Command(BaseCommand):
             "Delivery offer expiration worker started."
         )
 
+        last_cancel_check = 0.0
         try:
             while True:
                 close_old_connections()
+
+                # Orders not accepted in time: cancel and refund (founder, 11 Dec 2026).
+                if time.monotonic() - last_cancel_check >= AUTO_CANCEL_EVERY:
+                    last_cancel_check = time.monotonic()
+                    try:
+                        cancelled = cancel_unaccepted_orders()
+                        if cancelled:
+                            self.stdout.write(f"Cancelled {cancelled} unaccepted order(s).")
+                    except Exception as exc:
+                        self.stderr.write(f"Error cancelling unaccepted orders: {exc}")
 
                 try:
                     expired_count = expire_due_delivery_offers()

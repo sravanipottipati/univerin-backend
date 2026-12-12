@@ -21,7 +21,7 @@ from orders.models import Order
 from vendors.models import Vendor
 
 from .auth import AdminPermission, audit
-from .models import AuditLog
+from .models import ApprovalRequest, AuditLog
 from .dashboard import FAILED_STATUSES, allowed_towns, money, town_q
 from .views import AdminView
 
@@ -150,6 +150,11 @@ class RestaurantDetailView(AdminView):
             'history': [{'at': h['created_at'].isoformat(), 'by': h['actor_email'], 'action': h['action'],
                          'reason': h['reason']} for h in history],
             'can_manage': request.user.can('restaurants.manage'),
+            'is_senior': is_senior(request.user),
+            'pending_request': (lambda q: q and {'id': q.id, 'by': q.requested_by.full_name, 'reason': q.reason,
+                                                  'at': q.requested_at.isoformat()})(
+                ApprovalRequest.objects.select_related('requested_by')
+                .filter(kind='restaurant_suspend', entity_id=str(v.id), status='pending').first()),
         })
         return Response(data)
 
@@ -174,14 +179,34 @@ class RestaurantActionView(AdminView):
                 return Response({'error': 'Only a live restaurant can be suspended.'}, status=400)
             if action == 'reinstate' and v.is_visible:
                 return Response({'error': 'This restaurant is not suspended.'}, status=400)
-            before = {'state': state(v), **{k: getattr(v, k) for k in change}}
-            for k, val in change.items():
-                setattr(v, k, val)
-            v.save(update_fields=[*change.keys(), 'updated_at'])
-            audit(request, f'restaurant_{action}', entity='restaurant', entity_id=v.id,
-                  before=before, after={'state': state(v), 'shop': v.shop_name, 'town': v.town, **change},
-                  reason=reason)
+            # Founder, 11 Dec 2026: a Town Admin's suspension needs a senior admin's approval.
+            if action == 'suspend' and not is_senior(request.user):
+                if ApprovalRequest.objects.filter(kind='restaurant_suspend', entity_id=str(v.id), status='pending').exists():
+                    return Response({'error': 'A suspension request for this restaurant is already waiting.'}, status=400)
+                req = ApprovalRequest.objects.create(
+                    kind='restaurant_suspend', entity_id=str(v.id), town=v.town, reason=reason,
+                    title=f'Suspend {v.shop_name} ({v.town})', requested_by=request.user)
+                audit(request, 'restaurant_suspend_requested', entity='restaurant', entity_id=v.id, reason=reason,
+                      after={'shop': v.shop_name, 'request': req.id})
+                return Response({'ok': True, 'requested': True, 'state': state(v)})
+            apply_action(request, v, action, reason)
         return Response({'ok': True, 'state': state(v)})
+
+
+def is_senior(me):
+    return me.is_super_admin or me.role.key == 'regional_admin'
+
+
+def apply_action(request, v, action, reason):
+    """Change the restaurant and write the audit entry (caller holds the row lock)."""
+    change = ACTIONS[action][1]
+    before = {'state': state(v), **{k: getattr(v, k) for k in change}}
+    for k, val in change.items():
+        setattr(v, k, val)
+    v.save(update_fields=[*change.keys(), 'updated_at'])
+    audit(request, f'restaurant_{action}', entity='restaurant', entity_id=v.id,
+          before=before, after={'state': state(v), 'shop': v.shop_name, 'town': v.town, **change},
+          reason=reason)
 
 
 class RestaurantCertificateView(AdminView):
