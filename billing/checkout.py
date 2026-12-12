@@ -73,7 +73,11 @@ def checkout_v2(vendor, items, latitude, longitude):
         'total': total,
         'amount_paise': int(total * 100),
         # The exact rule versions used are saved with the order (detail JSON).
-        'billing': {**breakdown.as_dict(), 'applied_rules': applied_rules},
+        'billing': {**breakdown.as_dict(), 'applied_rules': applied_rules,
+                    # Shown next to each GST line in the app (founder, 11 Dec 2026).
+                    'gst_rates': {'food': str(rules.restaurant_gst_rate.normalize()),
+                                  'delivery': str(rules.delivery_gst_rate.normalize()),
+                                  'platform': str(rules.platform_gst_rate.normalize())}},
         'billing_config_id': str(config.pk) if config else None,
     }
 
