@@ -188,6 +188,8 @@ class Notification(models.Model):
         ('settlement',       'Settlement'),
         ('refund',           'Refund'),
         ('welcome',          'Welcome'),
+        ('coupon',           'Coupon reminder'),
+        ('demand',           'High demand nearby'),
     )
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

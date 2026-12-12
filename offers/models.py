@@ -72,6 +72,7 @@ class CouponClaim(models.Model):
     short_code = models.CharField(max_length=10, unique=True)
     status = models.CharField(max_length=10, choices=STATUSES, default='active')
     claimed_at = models.DateTimeField(auto_now_add=True)
+    reminded_at = models.DateTimeField(null=True, blank=True)   # "ends tomorrow" reminder sent
 
     class Meta:
         ordering = ['-claimed_at']

@@ -36,9 +36,12 @@ def today_summary(dp):
     start = datetime.combine(timezone.localdate(), time.min, tz)
     sessions = OnlineSession.objects.filter(partner=dp, started_at__lt=now).exclude(ended_at__lt=start)
     current = sessions.filter(ended_at__isnull=True).first()
+    from billing.incentives import incentives_for
     return {'online_minutes': round(online_minutes(sessions, start, now, now)),
             'online_since': current.started_at.isoformat() if current and dp.is_online else None,
-            'active_deliveries': active_delivery_count(dp.user)}
+            'active_deliveries': active_delivery_count(dp.user),
+            # Bonuses running now in the partner's town (shown as a banner in the app).
+            'bonuses_now': incentives_for(dp.user.town or '', now)}
 
 
 def preference_json(dp):

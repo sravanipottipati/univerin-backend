@@ -15,6 +15,7 @@ from orders.dispatch_service import (
 AUTO_CANCEL_EVERY = 30  # seconds
 REFUNDS_EVERY = 60  # seconds
 SILENT_EVERY = 300  # seconds
+NUDGE_EVERY = 300  # seconds
 
 
 class Command(BaseCommand):
@@ -28,6 +29,7 @@ class Command(BaseCommand):
         last_cancel_check = 0.0
         last_refund_run = 0.0
         last_silent_check = 0.0
+        last_nudge = 0.0
         try:
             while True:
                 close_old_connections()
@@ -53,6 +55,16 @@ class Command(BaseCommand):
                         self.stderr.write(f"Error processing refunds: {exc}")
                     finally:
                         close_old_connections()
+
+                # Coupon "ends soon" reminders and partner demand alerts (12 Dec 2026).
+                if time.monotonic() - last_nudge >= NUDGE_EVERY:
+                    last_nudge = time.monotonic()
+                    try:
+                        from orders.nudges import coupon_reminders, demand_alerts
+                        coupon_reminders()
+                        demand_alerts()
+                    except Exception as exc:
+                        self.stderr.write(f"Error sending reminders: {exc}")
 
                 # Partners whose app went silent for 30 min are set offline (addendum B).
                 if time.monotonic() - last_silent_check >= SILENT_EVERY:
