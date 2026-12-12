@@ -69,7 +69,7 @@ def row(v):
         'id': str(v.id), 'shop_name': v.shop_name, 'category': v.get_category_display(), 'town': v.town,
         'state': state(v), 'owner': v.user.full_name, 'phone_number': v.phone_number,
         'rating': round(v.rating or 0, 1), 'total_reviews': v.total_reviews,
-        'fssai': bool(v.fssai_number), 'created_at': v.created_at.isoformat(),
+        'fssai': bool(v.fssai_number), 'fssai_certificate': bool(v.fssai_certificate), 'created_at': v.created_at.isoformat(),
     }
 
 
@@ -182,3 +182,27 @@ class RestaurantActionView(AdminView):
                   before=before, after={'state': state(v), 'shop': v.shop_name, 'town': v.town, **change},
                   reason=reason)
         return Response({'ok': True, 'state': state(v)})
+
+
+class RestaurantCertificateView(AdminView):
+    """Upload a restaurant's FSSAI certificate photo for them (e.g. sent on WhatsApp)."""
+    permission_classes = [AdminPermission.require('restaurants.manage')]
+
+    def post(self, request, vendor_id):
+        v = visible_vendors(request.user).filter(id=vendor_id).first()
+        if not v:
+            return Response({'error': 'Not found'}, status=404)
+        f = request.FILES.get('file')
+        if not f:
+            return Response({'error': 'Choose a photo of the certificate.'}, status=400)
+        if not (f.content_type or '').startswith('image/'):
+            return Response({'error': 'Please upload a photo (JPG or PNG).'}, status=400)
+        if f.size > 8 * 1024 * 1024:
+            return Response({'error': 'The photo is too large. Please use one under 8 MB.'}, status=400)
+        had = bool(v.fssai_certificate)
+        v.fssai_certificate = f
+        v.save(update_fields=['fssai_certificate', 'updated_at'])
+        audit(request, 'restaurant_fssai_uploaded', entity='restaurant', entity_id=v.id,
+              before={'had_certificate': had}, after={'shop': v.shop_name, 'town': v.town},
+              reason=(request.data.get('reason') or 'Uploaded by admin').strip()[:300])
+        return Response({'ok': True, 'fssai_certificate': image_url(v.fssai_certificate)})

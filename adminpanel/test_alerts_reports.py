@@ -50,7 +50,9 @@ class AlertsTests(TestCase):
     def test_town_scope_and_resolve_with_note(self):
         scan()
         kavali = signed_in('town_admin', towns=['Kavali'], email='k@univerin.in')
-        self.assertEqual(kavali.get(API + 'alerts/').data['alerts'], [])
+        kavali_alerts = kavali.get(API + 'alerts/').data['alerts']
+        self.assertEqual({a['town'] for a in kavali_alerts}, {'Kavali'})  # only its own town
+        self.assertEqual({a['kind'] for a in kavali_alerts}, {'documents'})  # Tiffins has no FSSAI photo
         nellore = signed_in('town_admin', towns=['Nellore'], email='n@univerin.in')
         alerts = nellore.get(API + 'alerts/').data['alerts']
         self.assertTrue(alerts)

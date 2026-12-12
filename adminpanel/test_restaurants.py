@@ -81,3 +81,31 @@ class RestaurantTests(TestCase):
 
     def test_needs_sign_in(self):
         self.assertIn(APIClient().get(API + 'restaurants/').status_code, (401, 403))
+
+
+@override_settings(DEBUG=False)
+class CertificateUploadTests(TestCase):
+    def test_admin_uploads_certificate(self):
+        from io import BytesIO
+        from unittest import mock
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from PIL import Image
+        u = User.objects.create(full_name='O', phone_number='9960000001', user_type='vendor')
+        v = Vendor.objects.create(user=u, shop_name='Shop', category='restaurant', phone_number='9', address='x', town='Nellore')
+        buf = BytesIO()
+        Image.new('RGB', (10, 10)).save(buf, 'JPEG')
+        c = signed_in('super_admin', scope_all=True)
+        csrf = c.get(API + 'auth/me/').data['csrf']
+        support = signed_in('support', scope_all=True, email='s@univerin.in')
+        r = support.post(API + f'restaurants/{v.id}/fssai-certificate/',
+                         {'file': SimpleUploadedFile('c.jpg', buf.getvalue(), content_type='image/jpeg')},
+                         format='multipart', HTTP_X_ADMIN_CSRF=support.get(API + 'auth/me/').data['csrf'])
+        self.assertEqual(r.status_code, 403)
+        with mock.patch('cloudinary_storage.storage.MediaCloudinaryStorage._save', return_value='fssai_certificates/c'):
+            r = c.post(API + f'restaurants/{v.id}/fssai-certificate/',
+                       {'file': SimpleUploadedFile('c.jpg', buf.getvalue(), content_type='image/jpeg')},
+                       format='multipart', HTTP_X_ADMIN_CSRF=csrf)
+        self.assertEqual(r.status_code, 200, r.data)
+        v.refresh_from_db()
+        self.assertTrue(v.fssai_certificate)
+        self.assertTrue(AuditLog.objects.filter(action='restaurant_fssai_uploaded').exists())

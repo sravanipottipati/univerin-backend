@@ -106,6 +106,12 @@ def find_problems(now=None):
         add(f'restaurant_pending:{v.id}', kind='documents', severity='info',
             title=f'New restaurant waiting for approval: {v.shop_name}', town=v.town,
             entity='restaurant', entity_id=str(v.id))
+    # Live restaurants without an FSSAI certificate photo (old signup screen never sent it).
+    for v in Vendor.objects.filter(status='approved').filter(Q(fssai_certificate='') | Q(fssai_certificate__isnull=True)):
+        add(f'fssai_missing:{v.id}', kind='documents', severity='warning',
+            title=f'{v.shop_name}: FSSAI certificate photo missing',
+            detail='Ask the owner to upload it in the seller app: Profile, Edit shop, FSSAI certificate photo.',
+            town=v.town, entity='restaurant', entity_id=str(v.id))
     for dp in DeliveryPartner.objects.filter(status='pending_verification').select_related('user'):
         add(f'partner_pending:{dp.id}', kind='documents', severity='info',
             title=f'Delivery partner KYC waiting: {dp.user.full_name}', town=dp.user.town or '',

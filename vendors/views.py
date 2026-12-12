@@ -239,6 +239,15 @@ class MyShopView(APIView):
                 setattr(vendor, field, request.data[field])
         if 'banner_image' in request.FILES:
             vendor.banner_image = request.FILES['banner_image']
+        # FSSAI certificate photo. The old signup screen asked for it but never
+        # sent it (fixed 7 Dec 2026), so sellers can upload it here.
+        if 'fssai_certificate' in request.FILES:
+            cert = request.FILES['fssai_certificate']
+            if not (cert.content_type or '').startswith('image/'):
+                return Response({'error': 'Please upload a photo (JPG or PNG) of the FSSAI certificate.'}, status=400)
+            if cert.size > 8 * 1024 * 1024:
+                return Response({'error': 'The photo is too large. Please use one under 8 MB.'}, status=400)
+            vendor.fssai_certificate = cert
         # Auto-geocode if no GPS provided
         if not vendor.latitude or not vendor.longitude:
             addr = vendor.address or ''
