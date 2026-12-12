@@ -51,6 +51,7 @@ urlpatterns = [
     path('settings/refund-limits/', orders_admin.RefundLimitsView.as_view()),
     path('restaurants/', restaurants.RestaurantsView.as_view()),
     path('restaurants/<uuid:vendor_id>/', restaurants.RestaurantDetailView.as_view()),
+    path('restaurants/<uuid:vendor_id>/town/', restaurants.RestaurantTownView.as_view()),
     path('restaurants/<uuid:vendor_id>/fssai-certificate/', restaurants.RestaurantCertificateView.as_view()),
     path('restaurants/<uuid:vendor_id>/<str:action>/', restaurants.RestaurantActionView.as_view()),
 ]

@@ -21,7 +21,7 @@ from orders.models import Order
 from vendors.models import Vendor
 
 from .auth import AdminPermission, audit
-from .models import ApprovalRequest, AuditLog
+from .models import ApprovalRequest, AuditLog, Town
 from .dashboard import FAILED_STATUSES, allowed_towns, money, town_q
 from .views import AdminView
 
@@ -151,6 +151,8 @@ class RestaurantDetailView(AdminView):
                          'reason': h['reason']} for h in history],
             'can_manage': request.user.can('restaurants.manage'),
             'is_senior': is_senior(request.user),
+            'town_choices': [t.name for t in Town.objects.order_by('name') if request.user.sees_town(t.name)]
+                            if request.user.can('restaurants.manage') else [],
             'pending_request': (lambda q: q and {'id': q.id, 'by': q.requested_by.full_name, 'reason': q.reason,
                                                   'at': q.requested_at.isoformat()})(
                 ApprovalRequest.objects.select_related('requested_by')
@@ -231,3 +233,24 @@ class RestaurantCertificateView(AdminView):
               before={'had_certificate': had}, after={'shop': v.shop_name, 'town': v.town},
               reason=(request.data.get('reason') or 'Uploaded by admin').strip()[:300])
         return Response({'ok': True, 'fssai_certificate': image_url(v.fssai_certificate)})
+
+
+class RestaurantTownView(AdminView):
+    """Correct a restaurant's town to one set up on Towns & regions."""
+    permission_classes = [AdminPermission.require('restaurants.manage')]
+
+    def post(self, request, vendor_id):
+        v = visible_vendors(request.user).filter(id=vendor_id).first()
+        if not v:
+            return Response({'error': 'Not found'}, status=404)
+        town = Town.objects.filter(name__iexact=(request.data.get('town') or '').strip()).first()
+        if not town:
+            return Response({'error': 'Choose one of the towns set up on Towns & regions.'}, status=400)
+        if not request.user.sees_town(town.name):
+            return Response({'error': 'This town is outside your area.'}, status=403)
+        before = v.town
+        v.town = town.name
+        v.save(update_fields=['town', 'updated_at'])
+        audit(request, 'restaurant_town_set', entity='restaurant', entity_id=v.id,
+              before={'town': before}, after={'town': town.name, 'shop': v.shop_name})
+        return Response({'ok': True, 'town': town.name})
