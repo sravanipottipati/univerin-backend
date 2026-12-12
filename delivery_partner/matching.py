@@ -85,6 +85,18 @@ def find_nearby_delivery_partners(
         if distance <= radius_km:
             results.append((dp, distance))
 
-    results.sort(key=lambda item: (item[1], str(item[0].id)))
+    # Nearest first; among partners within about half a kilometre of each
+    # other, the one with fewer deliveries today goes first (addendum B fairness).
+    if len(results) > 1:
+        from orders.models import Order
+        from django.db.models import Count
+        today = timezone.localdate()
+        done = dict(Order.objects.filter(
+            delivery_partner_id__in=[dp.user_id for dp, _ in results],
+            dp_status='delivered', updated_at__date=today,
+        ).values_list('delivery_partner_id').annotate(n=Count('id')).values_list('delivery_partner_id', 'n'))
+        results.sort(key=lambda item: (round(item[1] * 2) / 2, done.get(item[0].user_id, 0), item[1], str(item[0].id)))
+    else:
+        results.sort(key=lambda item: (item[1], str(item[0].id)))
 
     return results

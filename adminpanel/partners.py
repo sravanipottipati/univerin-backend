@@ -177,6 +177,7 @@ class PartnerActionView(AdminView):
                     return Response({'error': 'This partner is already offline.'}, status=400)
                 dp.is_online = False
                 fields = ['is_online']
+            dp._offline_reason = 'admin'
             dp.save(update_fields=[*fields, 'updated_at'])
             audit(request, f'partner_{action.replace("-", "_")}', entity='partner', entity_id=dp.id, reason=reason,
                   before=before, after={'state': state(dp), 'name': dp.user.full_name})

@@ -100,6 +100,7 @@ class DPDutyToggleView(APIView):
         if is_restricted_review_account(request.user.phone_number):
             if dp.is_online:
                 dp.is_online = False
+                dp._offline_reason = 'system'
                 dp.save(update_fields=['is_online', 'updated_at'])
             return Response(
                 {'error': 'Review accounts cannot go online', 'is_online': False},
@@ -109,8 +110,13 @@ class DPDutyToggleView(APIView):
         is_online = request.data.get('is_online', False)
         dp.is_online = bool(is_online)
         dp.save(update_fields=['is_online', 'updated_at'])
-
-        return Response({'message': 'Status updated', 'is_online': dp.is_online}, status=status.HTTP_200_OK)
+        # Going offline stops NEW offers; a delivery in progress must still be finished.
+        from delivery_partner.availability import active_delivery_count
+        active = active_delivery_count(request.user) if not dp.is_online else 0
+        return Response({'message': 'Status updated', 'is_online': dp.is_online,
+                         'active_deliveries': active,
+                         'notice': 'You are offline for new orders. Please finish your current delivery.' if active else ''},
+                        status=status.HTTP_200_OK)
 class DPLocationUpdateView(APIView):
     """
     POST /dp/location/update/
@@ -162,3 +168,30 @@ class DPLocationUpdateView(APIView):
         dp.save(update_fields=['current_latitude', 'current_longitude', 'location_updated_at'])
 
         return Response({'message': 'Location updated'}, status=status.HTTP_200_OK)
+
+class DPAvailabilityView(APIView):
+    """GET/PUT the partner's optional availability preferences (addendum B).
+    Preferences are information for planning only, never compulsory shifts."""
+    permission_classes = [IsAuthenticated]
+
+    def _dp(self, request):
+        if request.user.user_type != 'delivery_partner':
+            return None
+        return DeliveryPartner.objects.filter(user=request.user).first()
+
+    def get(self, request):
+        from delivery_partner.availability import preference_json, today_summary
+        dp = self._dp(request)
+        if not dp:
+            return Response({'error': 'Not a delivery partner account'}, status=status.HTTP_403_FORBIDDEN)
+        return Response({'preferences': preference_json(dp), 'today': today_summary(dp)})
+
+    def put(self, request):
+        from delivery_partner.availability import preference_json, save_preferences
+        dp = self._dp(request)
+        if not dp:
+            return Response({'error': 'Not a delivery partner account'}, status=status.HTTP_403_FORBIDDEN)
+        err = save_preferences(dp, request.data)
+        if err:
+            return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'preferences': preference_json(dp)})

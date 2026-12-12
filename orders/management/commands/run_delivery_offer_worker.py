@@ -14,6 +14,7 @@ from orders.dispatch_service import (
 
 AUTO_CANCEL_EVERY = 30  # seconds
 REFUNDS_EVERY = 60  # seconds
+SILENT_EVERY = 300  # seconds
 
 
 class Command(BaseCommand):
@@ -26,6 +27,7 @@ class Command(BaseCommand):
 
         last_cancel_check = 0.0
         last_refund_run = 0.0
+        last_silent_check = 0.0
         try:
             while True:
                 close_old_connections()
@@ -51,6 +53,15 @@ class Command(BaseCommand):
                         self.stderr.write(f"Error processing refunds: {exc}")
                     finally:
                         close_old_connections()
+
+                # Partners whose app went silent for 30 min are set offline (addendum B).
+                if time.monotonic() - last_silent_check >= SILENT_EVERY:
+                    last_silent_check = time.monotonic()
+                    try:
+                        from delivery_partner.availability import close_silent_sessions
+                        close_silent_sessions()
+                    except Exception as exc:
+                        self.stderr.write(f"Error closing silent sessions: {exc}")
 
                 try:
                     expired_count = expire_due_delivery_offers()
