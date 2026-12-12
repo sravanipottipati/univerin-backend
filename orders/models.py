@@ -142,6 +142,10 @@ class Order(models.Model):
             if update_fields is not None:
                 kwargs['update_fields'] = list(set(update_fields) | set(due))
         super().save(*args, **kwargs)
+        if 'closed_at' in due:
+            # Cancelled or rejected: a coupon used on it no longer counts.
+            from offers.online import release_for_order
+            release_for_order(self, f'Order {self.status}')
 
     def __str__(self):
         return f"{self.order_number} — {self.buyer.full_name} from {self.vendor.shop_name}"

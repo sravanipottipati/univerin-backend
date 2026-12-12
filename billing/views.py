@@ -28,17 +28,35 @@ def checkout_quote(request):
     except (Vendor.DoesNotExist, ValueError, TypeError):
         return Response({'error': 'Shop not found or not approved'}, status=404)
 
+    args = (vendor, data.get('items'), data.get('delivery_latitude'), data.get('delivery_longitude'))
     try:
-        result = checkout_v2(vendor, data.get('items'),
-                             data.get('delivery_latitude'), data.get('delivery_longitude'))
+        result = checkout_v2(*args, buyer=request.user)
     except NotServiceable as exc:
         return Response({'enabled': True, 'serviceable': False, 'error': str(exc)}, status=400)
     except (ValueError, TypeError, ArithmeticError) as exc:
         return Response({'error': str(exc)}, status=400)
+
+    # Restaurant coupons (12 Dec 2026): the chosen one, or the best one when
+    # the buyer has not chosen ('auto'); '' means the buyer removed it.
+    from offers.online import best, online_coupons
+    from offers.views import headline
+    food = result['billing']['food_value']
+    wanted = data.get('coupon_code')
+    code = best(vendor, request.user, food) if wanted in (None, 'auto') else (wanted or '').strip()
+    coupon_error = None
+    if code:
+        try:
+            result = checkout_v2(*args, buyer=request.user, coupon_code=code)
+        except (ValueError, TypeError, ArithmeticError) as exc:
+            coupon_error = str(exc)
+    available = [{'code': c.code, 'name': c.name, 'headline': headline(c)} for c in online_coupons(vendor, request.user)]
 
     return Response({
         'enabled': True,
         'serviceable': True,
         'breakdown': result['billing'],
         'amount_paise': result['amount_paise'],
+        'coupon': result['billing'].get('coupon'),
+        'coupon_error': coupon_error,
+        'available_coupons': available,
     })

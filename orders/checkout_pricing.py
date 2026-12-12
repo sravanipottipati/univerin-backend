@@ -139,7 +139,7 @@ def calculate_product_subtotal(vendor, items):
     return subtotal, validated_items
 
 
-def calculate_checkout_total(vendor, items, latitude, longitude, user=None):
+def calculate_checkout_total(vendor, items, latitude, longitude, user=None, coupon_code=None):
     """Calculate the authoritative checkout total for online payment."""
     from decimal import ROUND_HALF_UP
     from billing.config import billing_v2_enabled
@@ -147,7 +147,12 @@ def calculate_checkout_total(vendor, items, latitude, longitude, user=None):
     if billing_v2_enabled(user):
         # Billing phase 1 (Dec 2026): new pricing engine, off until approved.
         from billing.checkout import checkout_v2
-        return checkout_v2(vendor, items, latitude, longitude)
+        return checkout_v2(vendor, items, latitude, longitude, buyer=user, coupon_code=coupon_code)
+
+    if coupon_code:
+        # The current billing has no discount accounting; coupons on online
+        # orders work with the new billing (billing/checkout.py).
+        raise ValueError('Coupons on online orders are not available yet.')
 
     subtotal, validated_items = calculate_product_subtotal(vendor, items)
 

@@ -34,7 +34,7 @@ def before_gst_price(price, pricing_mode, gst_rate) -> Decimal:
     return money(price)
 
 
-def checkout_v2(vendor, items, latitude, longitude):
+def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None):
     from orders.checkout_pricing import calculate_product_subtotal
 
     config = active_config()
@@ -58,7 +58,23 @@ def checkout_v2(vendor, items, latitude, longitude):
             line_total=money(unit * item['quantity']),
         ))
 
-    breakdown = calculate(lines, trusted_distance_km(vendor, latitude, longitude), rules)
+    distance = trusted_distance_km(vendor, latitude, longitude)
+    breakdown = calculate(lines, distance, rules)
+    # Restaurant coupon on an online order (founder's addendum A, 12 Dec 2026).
+    coupon_info = None
+    if coupon_code:
+        from offers.online import resolve
+        from offers.service import CouponError
+        from .engine import Discounts
+        try:
+            c, rest, uni = resolve(vendor, buyer, coupon_code, breakdown.food_value)
+        except CouponError as exc:
+            raise ValueError(str(exc))
+        breakdown = calculate(lines, distance, rules, Discounts(restaurant_funded=rest, univerin_funded=uni))
+        from offers.views import headline
+        coupon_info = {'id': str(c.id), 'code': c.code, 'name': c.name, 'headline': headline(c),
+                       'restaurant_funded': str(rest), 'univerin_funded': str(uni),
+                       'discount': str(rest + uni), 'food_value': str(breakdown.food_value)}
     total = breakdown.customer_total
     if total <= 0:
         raise ValueError('Checkout amount must be positive.')
@@ -77,7 +93,8 @@ def checkout_v2(vendor, items, latitude, longitude):
                     # Shown next to each GST line in the app (founder, 11 Dec 2026).
                     'gst_rates': {'food': str(rules.restaurant_gst_rate.normalize()),
                                   'delivery': str(rules.delivery_gst_rate.normalize()),
-                                  'platform': str(rules.platform_gst_rate.normalize())}},
+                                  'platform': str(rules.platform_gst_rate.normalize())},
+                    'coupon': coupon_info},
         'billing_config_id': str(config.pk) if config else None,
     }
 
@@ -116,7 +133,10 @@ def save_for_order(order, billing: dict, billing_config_id=None):
         if f.name in billing and f.name not in ('id', 'order', 'config', 'created_at', 'detail'):
             value = billing[f.name]
             fields[f.name] = Decimal(value) if isinstance(f, dj.DecimalField) else value
-    saved, _ = OrderPricingBreakdown.objects.get_or_create(
+    saved, created = OrderPricingBreakdown.objects.get_or_create(
         order=order, defaults=dict(fields, config=config, detail=billing))
+    if created and billing.get('coupon'):
+        from offers.online import record_for_order
+        record_for_order(order, billing['coupon'])
     return saved
 

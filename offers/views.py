@@ -88,8 +88,8 @@ def read_coupon(data, c=None):
     if t == 'flat' and f['min_bill'] and v > f['min_bill']:
         raise CouponError('The discount cannot be more than the minimum bill.')
     ch = data.get('channel') or 'dine_in'
-    if ch != 'dine_in':
-        raise CouponError('Online-order coupons are coming soon. Choose dine-in for now.')
+    if ch not in ('dine_in', 'online', 'both'):
+        raise CouponError('Choose dine-in, online orders or both.')
     f['channel'] = ch
     tz = timezone.get_current_timezone()
 
@@ -307,7 +307,8 @@ class ShopOffersView(APIView):
 
     def get(self, request, vendor_id):
         now = timezone.now()
-        rows = (RestaurantCoupon.objects.filter(vendor_id=vendor_id, status='active', starts_at__lte=now, ends_at__gt=now)
+        rows = (RestaurantCoupon.objects.filter(vendor_id=vendor_id, status='active', starts_at__lte=now, ends_at__gt=now,
+                                             channel__in=('dine_in', 'both'))
                 .select_related('vendor'))
         mine = set(CouponClaim.objects.filter(buyer=request.user, coupon__in=rows, status='active').values_list('coupon_id', flat=True))
         out = []

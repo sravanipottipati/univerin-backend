@@ -203,6 +203,7 @@ def create_razorpay_only(request):
             latitude,
             longitude,
             user=request.user,
+            coupon_code=data.get('coupon_code') or None,
         )
     except (ValueError, TypeError, OverflowError) as exc:
         return Response({'error': str(exc)}, status=400)
