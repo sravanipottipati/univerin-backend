@@ -452,6 +452,8 @@ class DPVerifyDeliveryOTPView(APIView):
                 'delivery_otp_attempts',
             ])
 
+            # Partner pay with peak / rain incentives (Phase 6, founder 11 Dec 2026).
+            transaction.on_commit(lambda oid=order.id: _record_earning(oid))
             transaction.on_commit(
                 lambda: create_notification(
                     user=order.buyer,
@@ -526,20 +528,38 @@ class DPEarningsView(APIView):
         if request.user.user_type != 'delivery_partner':
             return Response({'error': 'Not a delivery partner account'}, status=http_status.HTTP_403_FORBIDDEN)
 
+        from billing.models import PartnerEarning
+
         delivered_orders = Order.objects.filter(
             delivery_partner=request.user,
             dp_status='delivered',
         )
+        today = timezone.localdate()
 
-        today = timezone.now().date()
-        today_orders = delivered_orders.filter(updated_at__date=today)
+        def totals(orders, earnings):
+            # Saved pay (base + incentives) where recorded; older deliveries at their delivery fee.
+            saved = earnings.aggregate(total=Sum('total'), incentive=Sum('incentive'))
+            older = orders.filter(partner_earning__isnull=True).aggregate(total=Sum('delivery_fee'))['total'] or 0
+            return (saved['total'] or 0) + older, saved['incentive'] or 0
 
-        today_total = today_orders.aggregate(total=Sum('delivery_fee'))['total'] or 0
-        all_time_total = delivered_orders.aggregate(total=Sum('delivery_fee'))['total'] or 0
+        mine = PartnerEarning.objects.filter(partner=request.user)
+        today_total, today_incentive = totals(
+            delivered_orders.filter(updated_at__date=today), mine.filter(delivered_at__date=today))
+        all_time_total, all_time_incentive = totals(delivered_orders, mine)
 
         return Response({
             'today_earnings': str(today_total),
-            'today_deliveries': today_orders.count(),
+            'today_deliveries': delivered_orders.filter(updated_at__date=today).count(),
+            'today_incentives': str(today_incentive),
             'all_time_earnings': str(all_time_total),
             'all_time_deliveries': delivered_orders.count(),
+            'all_time_incentives': str(all_time_incentive),
         }, status=http_status.HTTP_200_OK)
+
+def _record_earning(order_id):
+    try:
+        from billing.incentives import record_delivery_earning
+        record_delivery_earning(order_id)
+    except Exception:  # never block the delivery confirmation
+        import logging
+        logging.getLogger(__name__).exception('Could not record partner earning for %s', order_id)

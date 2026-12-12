@@ -106,3 +106,56 @@ class OrderPricingBreakdown(models.Model):
 
     def __str__(self):
         return f'Pricing for order {self.order_id}'
+
+
+class IncentiveRule(models.Model):
+    """Extra pay per delivery for partners (founder, 11 Dec 2026: peak and rain
+    incentives, set by admin per town or for all towns).
+
+    A rule applies to a delivery completed while it is switched on, inside its
+    date range (if any), on its days (if any) and inside its daily hours (if any).
+    For each kind, a town's own rule wins over an all-towns rule, and the
+    highest amount wins; different kinds add up (peak + rain).
+    """
+    KIND_PEAK, KIND_RAIN, KIND_OTHER = 'peak', 'rain', 'other'
+    KINDS = ((KIND_PEAK, 'Peak hours'), (KIND_RAIN, 'Rain'), (KIND_OTHER, 'Other bonus'))
+
+    kind = models.CharField(max_length=10, choices=KINDS)
+    name = models.CharField(max_length=80)
+    town = models.CharField(max_length=100, blank=True, default='', help_text='Empty = all towns')
+    amount = models.DecimalField(max_digits=8, decimal_places=2)
+    days = models.JSONField(default=list, blank=True, help_text='0=Mon … 6=Sun; empty = every day')
+    start_time = models.TimeField(null=True, blank=True)
+    end_time = models.TimeField(null=True, blank=True)
+    starts_at = models.DateTimeField(null=True, blank=True)
+    ends_at = models.DateTimeField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return f'{self.name} (₹{self.amount}, {self.town or "all towns"})'
+
+
+class PartnerEarning(models.Model):
+    """What a delivery partner earned for one delivered order, saved once."""
+    order = models.OneToOneField('orders.Order', on_delete=models.PROTECT, related_name='partner_earning')
+    partner = models.ForeignKey('users.User', on_delete=models.PROTECT, related_name='delivery_earnings')
+    town = models.CharField(max_length=100, blank=True, default='')
+    base_pay = _money()
+    incentive = _money(default=Decimal('0'))
+    incentive_detail = models.JSONField(default=list, blank=True)
+    total = _money()
+    delivered_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-delivered_at']
+        indexes = [models.Index(fields=['partner', 'delivered_at']), models.Index(fields=['town', 'delivered_at'])]
+
+    def __str__(self):
+        return f'₹{self.total} for order {self.order_id}'
