@@ -1,5 +1,8 @@
 import time
 
+from django.conf import settings
+from django.core.management import call_command
+
 from django.core.management.base import BaseCommand
 from django.db import close_old_connections
 
@@ -10,6 +13,7 @@ from orders.dispatch_service import (
 )
 
 AUTO_CANCEL_EVERY = 30  # seconds
+REFUNDS_EVERY = 60  # seconds
 
 
 class Command(BaseCommand):
@@ -21,6 +25,7 @@ class Command(BaseCommand):
         )
 
         last_cancel_check = 0.0
+        last_refund_run = 0.0
         try:
             while True:
                 close_old_connections()
@@ -34,6 +39,18 @@ class Command(BaseCommand):
                             self.stdout.write(f"Cancelled {cancelled} unaccepted order(s).")
                     except Exception as exc:
                         self.stderr.write(f"Error cancelling unaccepted orders: {exc}")
+
+                # Send reserved refunds to Razorpay (founder, 11 Dec 2026: automatic).
+                # Only when RAZORPAY_AUTO_REFUNDS_ENABLED=True on this service.
+                if (getattr(settings, 'RAZORPAY_AUTO_REFUNDS_ENABLED', False)
+                        and time.monotonic() - last_refund_run >= REFUNDS_EVERY):
+                    last_refund_run = time.monotonic()
+                    try:
+                        call_command('process_order_refunds', '--execute', stdout=self.stdout, stderr=self.stderr)
+                    except Exception as exc:
+                        self.stderr.write(f"Error processing refunds: {exc}")
+                    finally:
+                        close_old_connections()
 
                 try:
                     expired_count = expire_due_delivery_offers()
