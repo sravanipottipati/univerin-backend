@@ -159,3 +159,64 @@ class PartnerEarning(models.Model):
 
     def __str__(self):
         return f'₹{self.total} for order {self.order_id}'
+
+
+class Settlement(models.Model):
+    """One payout run for restaurants or delivery partners over a period (Phase 7).
+
+    Draft → approved → (lines marked paid one by one). A draft can be cancelled,
+    which frees its orders for another run. Orders and partner earnings are
+    linked to a line, so nothing is ever paid twice.
+    """
+    KIND_RESTAURANT, KIND_PARTNER = 'restaurant', 'partner'
+    KINDS = ((KIND_RESTAURANT, 'Restaurants'), (KIND_PARTNER, 'Delivery partners'))
+    STATUSES = (('draft', 'Draft'), ('approved', 'Approved'), ('cancelled', 'Cancelled'))
+
+    kind = models.CharField(max_length=12, choices=KINDS)
+    period_from = models.DateField()
+    period_to = models.DateField()
+    towns = models.JSONField(default=list, blank=True, help_text='Empty = all towns the creator could see')
+    status = models.CharField(max_length=10, choices=STATUSES, default='draft')
+    note = models.TextField(blank=True, default='')
+    created_by = models.CharField(max_length=120)
+    created_at = models.DateTimeField(auto_now_add=True)
+    approved_by = models.CharField(max_length=120, blank=True, default='')
+    approved_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+
+class SettlementLine(models.Model):
+    """What one restaurant or partner is paid (or owes) in a settlement."""
+    STATUSES = (('pending', 'Pending'), ('paid', 'Paid'), ('on_hold', 'On hold'))
+
+    settlement = models.ForeignKey(Settlement, on_delete=models.CASCADE, related_name='lines')
+    vendor = models.ForeignKey('vendors.Vendor', null=True, blank=True, on_delete=models.PROTECT, related_name='settlement_lines')
+    partner = models.ForeignKey('users.User', null=True, blank=True, on_delete=models.PROTECT, related_name='settlement_lines')
+    payee_name = models.CharField(max_length=200)
+    town = models.CharField(max_length=100, blank=True, default='')
+    orders = models.PositiveIntegerField(default=0)
+    gross = _money(default=Decimal('0'))          # restaurant: food value; partner: pay + incentives
+    deductions = _money(default=Decimal('0'))     # restaurant: commission, GST, contribution, TDS; partner: COD cash held
+    amount = _money(default=Decimal('0'))         # gross - deductions (negative: payee owes UNIVERIN)
+    detail = models.JSONField(default=dict, blank=True)
+    bank = models.JSONField(default=dict, blank=True)  # snapshot of bank details at creation
+    status = models.CharField(max_length=10, choices=STATUSES, default='pending')
+    paid_at = models.DateTimeField(null=True, blank=True)
+    paid_by = models.CharField(max_length=120, blank=True, default='')
+    payment_ref = models.CharField(max_length=100, blank=True, default='')
+    hold_reason = models.CharField(max_length=300, blank=True, default='')
+
+    class Meta:
+        ordering = ['-amount']
+
+
+class SettlementOrder(models.Model):
+    """An order counted in a settlement line; one per order and payee kind."""
+    line = models.ForeignKey(SettlementLine, on_delete=models.CASCADE, related_name='order_links')
+    order = models.ForeignKey('orders.Order', on_delete=models.PROTECT, related_name='settlement_links')
+    kind = models.CharField(max_length=12)
+
+    class Meta:
+        constraints = [models.UniqueConstraint(fields=['order', 'kind'], name='order_settled_once_per_kind')]
