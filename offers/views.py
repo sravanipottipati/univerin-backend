@@ -229,9 +229,17 @@ class SellerVerifyView(APIView):
         shop = seller_shop(request)
         if not shop:
             return Response({'error': 'Only restaurants can verify coupons.'}, status=403)
+        from users.ratelimit import blocked, hit
+        key = f'coupon:guess:{shop.id}'
+        if blocked(key, 20):
+            return Response({'ok': False, 'error': 'Too many wrong codes. Try again in 15 minutes.'}, status=429)
         try:
             bill = parse_amount(request.data.get('bill_amount'), 'Bill amount')
-            cl = find_claim(shop, request.data.get('code'))
+            try:
+                cl = find_claim(shop, request.data.get('code'))
+            except CouponError:
+                hit(key)   # unknown or other restaurant's code: count towards the limit
+                raise
             discount = check(cl, bill)
         except CouponError as e:
             return Response({'ok': False, 'error': str(e)}, status=400)
@@ -245,6 +253,9 @@ class SellerRedeemView(APIView):
         shop = seller_shop(request)
         if not shop:
             return Response({'error': 'Only restaurants can redeem coupons.'}, status=403)
+        from users.ratelimit import blocked
+        if blocked(f'coupon:guess:{shop.id}', 20):
+            return Response({'ok': False, 'error': 'Too many wrong codes. Try again in 15 minutes.'}, status=429)
         try:
             bill = parse_amount(request.data.get('bill_amount'), 'Bill amount')
             if bill <= 0:

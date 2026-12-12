@@ -132,3 +132,15 @@ class ApprovalSettingTests(TestCase):
         self.assertEqual(c['status'], 'pending')
         self.assertEqual(boss.post(API + f"coupons/{c['id']}/approve/", format='json', **h).status_code, 200)
         self.assertEqual(boss.post(API + f"coupons/{c['id']}/suspend/", {'reason': 'Fake offer'}, format='json', **h).data['coupon']['status'], 'suspended')
+
+
+class GuessLimitTests(TestCase):
+    def test_wrong_codes_are_limited(self):
+        from django.core.cache import cache
+        cache.clear()
+        owner, s = shop('9910000201')
+        c = client(owner)
+        for i in range(20):
+            self.assertEqual(c.post('/api/offers/seller/verify/', {'code': f'WRONG{i:03d}', 'bill_amount': '100'}, format='json').status_code, 400)
+        self.assertEqual(c.post('/api/offers/seller/verify/', {'code': 'ANY', 'bill_amount': '100'}, format='json').status_code, 429)
+        self.assertEqual(c.post('/api/offers/seller/redeem/', {'code': 'ANY', 'bill_amount': '100', 'request_id': 'z'}, format='json').status_code, 429)
