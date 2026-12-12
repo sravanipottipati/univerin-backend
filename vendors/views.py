@@ -680,3 +680,19 @@ def vendor_reviews(request, vendor_id):
         'average_rating': float(vendor.rating),
         'reviews':      data,
     })
+
+
+class VendorInsightsView(APIView):
+    """GET /api/vendors/insights/?days=7|30|90 for the signed-in restaurant owner."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .insights import insights
+        vendor = getattr(request.user, 'vendor', None)
+        if vendor is None:
+            return Response({'error': 'Only restaurant owners can see insights.'}, status=403)
+        try:
+            days = int(request.query_params.get('days', 30))
+        except (TypeError, ValueError):
+            days = 30
+        return Response(insights(vendor, days))

@@ -3,7 +3,7 @@ from .views import (VendorRegisterView, NearbyShopsView, PopularProductsView,
                     ShopDetailView, AddProductView,
                     ShopProductsView, MyShopView, ToggleShopView,
                     EditProductView, SearchView, WishlistView,
-                    ProductVariantView, EditVariantView, vendor_reviews)
+                    ProductVariantView, EditVariantView, vendor_reviews, VendorInsightsView)
 
 from .category_views import AdminFoodCategoryView, AdminFoodSubcategoryView, FoodCategoryListView
 
@@ -32,6 +32,7 @@ urlpatterns = [
     path('variants/<uuid:variant_id>/',              EditVariantView.as_view(),     name='edit-variant'),
 
     # ─── SHOP ─────────────────────────────────────────────────────────────────
+    path('insights/',                                VendorInsightsView.as_view(),  name='vendor-insights'),
     path('popular-products/',                        PopularProductsView.as_view(), name='popular-products'),
     path('<uuid:vendor_id>/reviews/',                vendor_reviews,                 name='vendor-reviews'),
     path('<uuid:vendor_id>/',                        ShopDetailView.as_view(),      name='shop-detail'),
