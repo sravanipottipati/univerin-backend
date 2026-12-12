@@ -39,7 +39,9 @@ class PlatformAdminHelperTests(SimpleTestCase):
         self.assertFalse(is_platform_admin(make_user(user_type="vendor")))
         self.assertTrue(is_platform_admin(make_user(is_staff=True)))
         self.assertTrue(is_platform_admin(make_user(is_superuser=True)))
-        self.assertTrue(is_platform_admin(make_user(user_type="admin")))
+        # Phase 9: user_type "admin" alone is NOT admin (anyone could choose it at sign-up).
+        self.assertFalse(is_platform_admin(make_user(user_type="admin")))
+        self.assertTrue(is_platform_admin(make_user(user_type="admin", is_admin=True)))
         self.assertFalse(is_platform_admin(SimpleNamespace(is_authenticated=False)))
         self.assertFalse(is_platform_admin(None))
 
@@ -51,9 +53,10 @@ class RealUserModelTests(SimpleTestCase):
         from users.models import User
         self.assertFalse(is_platform_admin(User(phone_number="9000000001", user_type="buyer")))
 
-    def test_real_admin_type_without_staff_is_admin(self):
+    def test_real_admin_type_without_staff_is_not_admin(self):
         from users.models import User
-        self.assertTrue(is_platform_admin(User(phone_number="9000000004", user_type="admin")))
+        self.assertFalse(is_platform_admin(User(phone_number="9000000004", user_type="admin")))
+        self.assertTrue(is_platform_admin(User(phone_number="9000000004", user_type="admin", is_admin=True)))
 
     def test_real_buyer_gets_403_not_500_on_admin_export(self):
         from users.models import User

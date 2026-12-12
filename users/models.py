@@ -103,7 +103,8 @@ class PasswordResetOTP(models.Model):
 
     @staticmethod
     def generate_otp():
-        return str(random.randint(100000, 999999))
+        import secrets
+        return str(100000 + secrets.randbelow(900000))
 
     def __str__(self):
         return f"{self.user.phone_number} - OTP: {self.otp}"

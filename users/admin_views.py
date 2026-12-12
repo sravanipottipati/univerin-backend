@@ -1,5 +1,6 @@
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
+from users.permissions import is_platform_admin
 from rest_framework.response import Response
 from django.db.models import Sum, Count
 from datetime import datetime
@@ -9,7 +10,7 @@ from users.models import User
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def admin_stats(request):
-    if not request.user.user_type == 'admin':
+    if not is_platform_admin(request.user):
         return Response({'error': 'Admin access required'}, status=403)
 
     month = int(request.GET.get('month', datetime.now().month))
@@ -57,7 +58,7 @@ def admin_stats(request):
 @permission_classes([IsAuthenticated])
 def admin_sellers_list(request):
     """Admin gets all sellers with FSSAI details"""
-    if request.user.user_type != 'admin':
+    if not is_platform_admin(request.user):
         return Response({'error': 'Admin access required'}, status=403)
 
     from vendors.models import Vendor
@@ -84,7 +85,7 @@ def admin_sellers_list(request):
 @permission_classes([IsAuthenticated])
 def admin_verify_seller(request, vendor_id):
     """Admin approves or rejects seller"""
-    if request.user.user_type != 'admin':
+    if not is_platform_admin(request.user):
         return Response({'error': 'Admin access required'}, status=403)
 
     from vendors.models import Vendor

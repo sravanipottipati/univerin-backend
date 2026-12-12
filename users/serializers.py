@@ -9,6 +9,12 @@ class RegisterSerializer(serializers.ModelSerializer):
         model  = User
         fields = ['full_name', 'phone_number', 'email', 'password', 'user_type', 'town']
 
+    def validate_user_type(self, value):
+        from users.permissions import SIGNUP_TYPES
+        if value not in SIGNUP_TYPES:
+            raise serializers.ValidationError('Choose buyer, seller or delivery partner.')
+        return value
+
     def create(self, validated_data):
         password = validated_data.pop('password')
         user     = User(**validated_data)

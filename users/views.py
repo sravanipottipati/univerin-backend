@@ -2,6 +2,7 @@ from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import status
 from rest_framework.permissions import IsAuthenticated, AllowAny
+from users.permissions import signup_type
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework_simplejwt.tokens import RefreshToken
 from django.contrib.auth import authenticate
@@ -60,7 +61,7 @@ _init_firebase()
 def firebase_otp_login(request):
     """Verify Firebase ID token and return JWT tokens"""
     id_token = request.data.get('id_token')
-    user_type = request.data.get('user_type', 'buyer')  # buyer or vendor
+    user_type = signup_type(request.data.get('user_type', 'buyer'))  # never 'admin'
     full_name = request.data.get('full_name', '')
 
     if not id_token:
@@ -149,7 +150,7 @@ def send_register_otp(request):
     # Create temp user or use existing inactive
     user, created = User.objects.get_or_create(
         phone_number=phone_number,
-        defaults={'full_name': request.data.get('full_name', ''), 'user_type': request.data.get('user_type', 'buyer'), 'is_active': False}
+        defaults={'full_name': request.data.get('full_name', ''), 'user_type': signup_type(request.data.get('user_type', 'buyer')), 'is_active': False}
     )
     if not created:
         if is_account_deletion_processing(user):
@@ -178,7 +179,7 @@ def verify_register_otp(request):
     phone_number = request.data.get('phone_number', '').strip()
     otp_code     = request.data.get('otp', '').strip()
     full_name    = request.data.get('full_name', '').strip()
-    user_type    = request.data.get('user_type', 'buyer')
+    user_type    = signup_type(request.data.get('user_type', 'buyer'))
     if not phone_number or not otp_code:
         return Response({'error': 'Phone number and OTP are required'}, status=400)
     try:
@@ -412,9 +413,19 @@ def verify_login_otp(request):
 class LoginView(APIView):
     permission_classes = [AllowAny]
     def post(self, request):
+        from users.ratelimit import blocked, clear, client_ip, hit
         phone_number = request.data.get('phone_number')
         password     = request.data.get('password')
+        phone_key, ip_key = f'pwlogin:phone:{phone_number}', f'pwlogin:ip:{client_ip(request)}'
+        if blocked(phone_key, 5) or blocked(ip_key, 30):
+            return Response({'error': 'Too many attempts. Try again in 15 minutes.'},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
         user         = authenticate(request, phone_number=phone_number, password=password)
+        if not user:
+            hit(phone_key)
+            hit(ip_key)
+        else:
+            clear(phone_key)
         if user:
             if is_account_deletion_processing(user):
                 return Response(
@@ -609,6 +620,7 @@ class SetDefaultAddressView(APIView):
 class ForgotPasswordView(APIView):
     permission_classes = [AllowAny]
     def post(self, request):
+        from users.ratelimit import blocked, client_ip, hit
         phone_number = request.data.get('phone_number', '').strip()
 
         if not phone_number:
@@ -616,6 +628,13 @@ class ForgotPasswordView(APIView):
                 {'error': 'Phone number is required'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        # At most 3 reset SMS per number and 10 per network in 15 minutes.
+        phone_key, ip_key = f'pwreset:send:{phone_number}', f'pwreset:send-ip:{client_ip(request)}'
+        if blocked(phone_key, 3) or blocked(ip_key, 10):
+            return Response({'error': 'Too many OTP requests. Try again in 15 minutes.'},
+                            status=status.HTTP_429_TOO_MANY_REQUESTS)
+        hit(phone_key)
+        hit(ip_key)
 
         # Check if user exists
         try:
@@ -687,6 +706,13 @@ class ResetPasswordView(APIView):
                 status=404
             )
 
+        # 5 wrong OTPs cancel the OTP and lock the number for 15 minutes.
+        from users.ratelimit import blocked, hit
+        fail_key = f'pwreset:fail:{phone_number}'
+        if blocked(fail_key, 5):
+            PasswordResetOTP.objects.filter(user=user, is_used=False).update(is_used=True)
+            return Response({'error': 'Too many wrong OTPs. Request a new OTP after 15 minutes.'}, status=429)
+
         # Check OTP exists and is valid
         try:
             otp_record = PasswordResetOTP.objects.filter(
@@ -695,6 +721,7 @@ class ResetPasswordView(APIView):
                 is_used=False
             ).latest('created_at')
         except PasswordResetOTP.DoesNotExist:
+            hit(fail_key)
             return Response(
                 {'error': 'Invalid OTP. Please request a new one.'},
                 status=400
@@ -810,11 +837,17 @@ class VerifyOTPView(APIView):
             user = User.objects.get(phone_number=phone_number)
         except User.DoesNotExist:
             return Response({'error': 'No account found with this phone number'}, status=404)
+        from users.ratelimit import blocked, hit
+        fail_key = f'pwreset:fail:{phone_number}'
+        if blocked(fail_key, 5):
+            PasswordResetOTP.objects.filter(user=user, is_used=False).update(is_used=True)
+            return Response({'error': 'Too many wrong OTPs. Request a new OTP after 15 minutes.'}, status=429)
         try:
             otp_record = PasswordResetOTP.objects.filter(
                 user=user, otp=otp_code, is_used=False
             ).latest('created_at')
         except PasswordResetOTP.DoesNotExist:
+            hit(fail_key)
             return Response({'error': 'Invalid OTP. Please request a new one.'}, status=400)
         if not otp_record.is_valid():
             return Response({'error': 'OTP has expired. Please request a new one.'}, status=400)

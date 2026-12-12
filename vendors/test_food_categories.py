@@ -10,7 +10,7 @@ class FoodCategoryTests(TestCase):
     def setUp(self):
         self.admin = APIClient()
         self.admin.force_authenticate(User.objects.create_user(
-            phone_number='9000000301', full_name='Admin', user_type='admin'))
+            phone_number='9000000301', full_name='Admin', user_type='admin', is_admin=True))
         self.seller = APIClient()
         self.seller.force_authenticate(User.objects.create_user(
             phone_number='9000000302', full_name='Seller', user_type='vendor'))
