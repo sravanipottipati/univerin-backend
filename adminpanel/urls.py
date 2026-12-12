@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import alerts, approvals, availability, incentives, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import alerts, approvals, availability, coupons_admin, incentives, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -50,6 +50,10 @@ urlpatterns = [
     path('settlements/<int:settlement_id>/<str:action>/', settlements.SettlementActionView.as_view()),
     path('incentives/', incentives.IncentivesView.as_view()),
     path('incentives/<int:rule_id>/<str:action>/', incentives.IncentiveActionView.as_view()),
+    path('coupons/', coupons_admin.CouponsAdminView.as_view()),
+    path('coupons/<uuid:coupon_id>/<str:action>/', coupons_admin.CouponAdminActionView.as_view()),
+    path('coupon-redemptions/<int:redemption_id>/reverse/', coupons_admin.CouponRedemptionReverseView.as_view()),
+    path('settings/coupons/', coupons_admin.CouponPolicyView.as_view()),
     path('partner-availability/', availability.PartnerAvailabilityView.as_view()),
     path('partners/<uuid:partner_id>/earnings/', incentives.PartnerEarningsView.as_view()),
     path('partners/<uuid:partner_id>/town/', partners.PartnerTownView.as_view()),

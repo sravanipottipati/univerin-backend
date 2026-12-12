@@ -69,6 +69,7 @@ INSTALLED_APPS = [
     'delivery_partner',
     'billing',
     'adminpanel',
+    'offers',
 ]
 
 MIDDLEWARE = [

@@ -16,6 +16,7 @@ urlpatterns = [
     path('api/wallet/',   include('wallet.urls')),
     path('api/billing/',  include('billing.urls')),
     path('api/admin-panel/', include('adminpanel.urls')),
+    path('api/offers/', include('offers.urls')),
     path('api/towns/', __import__('adminpanel.geography', fromlist=['PublicTownsView']).PublicTownsView.as_view()),
     path('api/', include('delivery_partner.urls')),
     path('ping/',          ping),
