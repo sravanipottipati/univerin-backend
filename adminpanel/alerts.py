@@ -117,6 +117,19 @@ def find_problems(now=None):
             title=f'Delivery partner KYC waiting: {dp.user.full_name}', town=dp.user.town or '',
             entity='partner', entity_id=str(dp.id))
 
+    # Delivery partners rated low by buyers (5+ ratings, average under 3.5, last 30 days).
+    from django.db.models import Avg, Count as _Count
+    from orders.models import Review
+    low = (Review.objects.filter(dp_rating__isnull=False, created_at__gte=now - timedelta(days=30))
+           .values('delivery_partner_id', 'delivery_partner__full_name', 'delivery_partner__town')
+           .annotate(avg=Avg('dp_rating'), n=_Count('id')).filter(n__gte=5, avg__lt=3.5))
+    for r in low:
+        dp = DeliveryPartner.objects.filter(user_id=r['delivery_partner_id']).first()
+        add(f"partner_rating:{r['delivery_partner_id']}", kind='partner_rating', severity='warning',
+            title=f"Low buyer ratings: {r['delivery_partner__full_name']} ({r['avg']:.1f}★ from {r['n']})",
+            detail='Check the comments on the partner page and talk to the partner.',
+            town=r['delivery_partner__town'] or '', entity='partner', entity_id=str(dp.id) if dp else '')
+
     from .models import ApprovalRequest
     for req in ApprovalRequest.objects.filter(status='pending'):
         add(f'approval:{req.id}', kind='approval_pending', severity='warning',

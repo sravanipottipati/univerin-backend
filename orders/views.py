@@ -656,29 +656,58 @@ class SubmitReviewView(APIView):
             return Response({'error': 'Can only review delivered orders'}, status=400)
         if hasattr(order, 'review'):
             return Response({'error': 'Already reviewed'}, status=400)
-        rating  = request.data.get('rating', 5)
-        comment = request.data.get('comment', '')
+        def stars(raw, required):
+            if raw in (None, '') and not required:
+                return None
+            try:
+                v = int(raw)
+            except (TypeError, ValueError):
+                v = 0
+            if not 1 <= v <= 5:
+                raise ValueError
+            return v
+
+        def tag_list(raw):
+            if not isinstance(raw, list):
+                return []
+            return [str(t)[:40] for t in raw if str(t).strip()][:10]
+
+        try:
+            rating = stars(request.data.get('rating', 5), True)
+            dp_rating = stars(request.data.get('dp_rating'), False)
+        except ValueError:
+            return Response({'error': 'Ratings must be 1 to 5 stars.'}, status=400)
+        if dp_rating is not None and not order.delivery_partner_id:
+            return Response({'error': 'No delivery partner on this order.'}, status=400)
+        comment = (request.data.get('comment', '') or '')[:2000]
         from .models import Review
         review = Review.objects.create(
             order=order, buyer=request.user,
             vendor=order.vendor, rating=rating, comment=comment,
+            tags=tag_list(request.data.get('tags')),
+            delivery_partner_id=order.delivery_partner_id if dp_rating is not None else None,
+            dp_rating=dp_rating, dp_tags=tag_list(request.data.get('dp_tags')) if dp_rating is not None else [],
         )
         return Response({
             'message': 'Review submitted successfully!',
             'rating':  review.rating,
             'comment': review.comment,
+            'dp_rating': review.dp_rating,
         }, status=201)
 
     def get(self, request, order_id):
         try:
             order = Order.objects.get(id=order_id, buyer=request.user)
+            partner = (order.delivery_partner.full_name or '').split(' ')[0] if order.delivery_partner_id else None
             if hasattr(order, 'review'):
                 return Response({
                     'has_review': True,
                     'rating':     order.review.rating,
                     'comment':    order.review.comment,
+                    'dp_rating':  order.review.dp_rating,
+                    'partner_name': partner,
                 })
-            return Response({'has_review': False})
+            return Response({'has_review': False, 'partner_name': partner})
         except Order.DoesNotExist:
             return Response({'error': 'Order not found'}, status=404)
 

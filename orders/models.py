@@ -215,6 +215,11 @@ class Review(models.Model):
     vendor     = models.ForeignKey('vendors.Vendor', on_delete=models.CASCADE, related_name='reviews')
     rating     = models.IntegerField(default=5)
     comment    = models.TextField(blank=True, null=True)
+    tags       = models.JSONField(default=list, blank=True)
+    # Delivery partner rating (12 Dec 2026): stars + quick tags, given with the order review.
+    delivery_partner = models.ForeignKey('users.User', null=True, blank=True, on_delete=models.SET_NULL, related_name='partner_reviews')
+    dp_rating  = models.PositiveSmallIntegerField(null=True, blank=True)
+    dp_tags    = models.JSONField(default=list, blank=True)
     created_at = models.DateTimeField(auto_now_add=True)
 
     def save(self, *args, **kwargs):

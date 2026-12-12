@@ -94,10 +94,13 @@ class PartnersView(AdminView):
         busy = set(Order.objects.filter(delivery_partner_id__in=[d.user_id for d in page], dp_status__in=ACTIVE_DP)
                    .exclude(status__in=('cancelled', 'rejected', 'delivered'))
                    .values_list('delivery_partner_id', flat=True))
+        from delivery_partner.ratings import averages
+        stars = averages([d.user_id for d in page])
         rows = []
         for d in page:
             r = row(d)
             r['busy'] = d.user_id in busy
+            r['rating'], r['ratings'] = stars.get(d.user_id, (None, 0))
             rows.append(r)
         return Response({'partners': rows, 'counts': counts, 'page': page.number,
                          'pages': page.paginator.num_pages, 'total': page.paginator.count})
@@ -140,6 +143,7 @@ class PartnerDetailView(AdminView):
                                'status': o.status, 'dp_status': o.dp_status, 'total': money(o.total_amount),
                                'created_at': o.created_at.isoformat()} for o in recent],
             'can_manage': request.user.can('partners.manage'),
+            'rating': __import__('delivery_partner.ratings', fromlist=['summary']).summary(dp.user_id),
             'payout': __import__('delivery_partner.payout', fromlist=['payout_json']).payout_json(dp),
             'town_choices': [t.name for t in __import__('adminpanel.models', fromlist=['Town']).Town.objects.order_by('name')
                              if request.user.sees_town(t.name)] if request.user.can('partners.manage') else [],

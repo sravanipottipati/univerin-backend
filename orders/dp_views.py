@@ -554,6 +554,8 @@ class DPEarningsView(APIView):
             'all_time_earnings': str(all_time_total),
             'all_time_deliveries': delivered_orders.count(),
             'all_time_incentives': str(all_time_incentive),
+            'rating': {k: v for k, v in __import__('delivery_partner.ratings', fromlist=['summary']).summary(request.user.id).items()
+                       if k in ('average', 'count', 'top_tags')},
         }, status=http_status.HTTP_200_OK)
 
 def _record_earning(order_id):
