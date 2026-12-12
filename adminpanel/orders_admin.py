@@ -175,6 +175,10 @@ class OrderDetailView(AdminView):
         return Response({
             'id': str(o.id), 'order_number': o.order_number, 'status': o.status, 'dp_status': o.dp_status,
             'created_at': o.created_at.isoformat(), 'updated_at': o.updated_at.isoformat(),
+            'stages': [{'label': label, 'at': t.isoformat()} for label, t in (
+                ('Placed', o.created_at), ('Accepted by restaurant', o.accepted_at),
+                ('Delivery partner assigned', o.partner_assigned_at), ('Picked up', o.picked_up_at),
+                ('Delivered', o.delivered_at), ('Cancelled / rejected', o.closed_at)) if t],
             'shop': {'id': str(o.vendor_id), 'name': o.vendor.shop_name, 'town': o.vendor.town, 'phone': o.vendor.phone_number},
             'buyer': {'name': o.buyer.full_name, 'phone': o.buyer.phone_number or ''},
             'receiver_phone': o.receiver_phone, 'address': o.delivery_address, 'instructions': o.instructions or '',

@@ -91,6 +91,12 @@ class Order(models.Model):
     razorpay_payment_id   = models.CharField(max_length=100, blank=True, null=True)
     created_at       = models.DateTimeField(auto_now_add=True)
     updated_at       = models.DateTimeField(auto_now=True)
+    # When each stage happened (Dec 2026), for real preparation and delivery times.
+    accepted_at          = models.DateTimeField(null=True, blank=True)
+    partner_assigned_at  = models.DateTimeField(null=True, blank=True)
+    picked_up_at         = models.DateTimeField(null=True, blank=True)
+    delivered_at         = models.DateTimeField(null=True, blank=True)
+    closed_at            = models.DateTimeField(null=True, blank=True)  # cancelled or rejected
 
     # ── Delivery Partner fields ──────────────────────────────────
     DP_STATUS_CHOICES = (
@@ -126,6 +132,16 @@ class Order(models.Model):
                 name='unique_buyer_cod_request_id',
             ),
         ]
+
+    def save(self, *args, **kwargs):
+        # Stamp each stage's time once, in the same write (see orders/stage_times.py).
+        from .stage_times import stamps_due
+        due = stamps_due(self)
+        if due:
+            update_fields = kwargs.get('update_fields')
+            if update_fields is not None:
+                kwargs['update_fields'] = list(set(update_fields) | set(due))
+        super().save(*args, **kwargs)
 
     def __str__(self):
         return f"{self.order_number} — {self.buyer.full_name} from {self.vendor.shop_name}"

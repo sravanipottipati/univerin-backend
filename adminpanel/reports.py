@@ -13,7 +13,7 @@ from collections import defaultdict
 from datetime import date, datetime, time, timedelta
 from decimal import Decimal
 
-from django.db.models import Count, Min, Q
+from django.db.models import Count, Min, Q, Sum
 from django.http import HttpResponse
 from django.utils import timezone
 from rest_framework.response import Response
@@ -28,6 +28,16 @@ from .models import RefundDecision, Town
 from .views import AdminView
 
 D0 = Decimal('0')
+
+
+def minutes(a, b):
+    """Minutes from a to b, or None when either time is missing."""
+    return (b - a).total_seconds() / 60 if a and b and b >= a else None
+
+
+def avg(values):
+    vals = [v for v in values if v is not None]
+    return round(sum(vals) / len(vals)) if vals else None
 GST18 = Decimal('0.18')
 KINDS = {'business': 'reports.view', 'restaurants': 'reports.view', 'delivery': 'reports.view', 'finance': 'finance.view'}
 
@@ -150,6 +160,10 @@ class ReportView(AdminView):
         for vid, amt, st in orders.values_list('vendor_id', 'total_amount', 'status'):
             if st not in FAILED_STATUSES:
                 sales[vid] += amt
+        accept_min, prep_min = defaultdict(list), defaultdict(list)
+        for vid, created, acc, picked in orders.values_list('vendor_id', 'created_at', 'accepted_at', 'picked_up_at'):
+            accept_min[vid].append(minutes(created, acc))
+            prep_min[vid].append(minutes(acc, picked))
         table = []
         for s in stats:
             good = s['n'] - s['rejected'] - s['cancelled']
@@ -157,21 +171,30 @@ class ReportView(AdminView):
                           'Sales (₹)': money(sales[s['vendor_id']]),
                           'Average order (₹)': money(sales[s['vendor_id']] / good) if good else '0.00',
                           'Acceptance %': pct(s['n'] - s['rejected'], s['n']),
+                          'Minutes to accept': avg(accept_min[s['vendor_id']]),
+                          'Minutes, accepted to picked up': avg(prep_min[s['vendor_id']]),
                           'Cancelled %': pct(s['rejected'] + s['cancelled'], s['n']),
                           'Rating': round(s['vendor__rating'] or 0, 1), 'Reviews': s['vendor__total_reviews']})
         table.sort(key=lambda r: -Decimal(r['Sales (₹)']))
         return {'summary': {'restaurants_with_orders': len(table)}, 'table': table,
-                'note': 'Preparation time is not recorded yet; it needs an accepted-at and ready-at time on each order.'}
+                'note': 'Times are recorded from 11 Dec 2026; older orders show no time. "Accepted to picked up" '
+                        'includes any wait for the delivery partner, so it is an upper limit of preparation time.'}
 
     # ── delivery ───────────────────────────────────────────────────────────
     def delivery(self, orders, start, end, towns):
         delivered = orders.filter(dp_status='delivered', delivery_partner__isnull=False).select_related('delivery_partner')
-        per = defaultdict(lambda: {'name': '', 'town': '', 'deliveries': 0, 'minutes': []})
+        per = defaultdict(lambda: {'name': '', 'town': '', 'deliveries': 0, 'minutes': [], 'ride': []})
         for o in delivered:
             p = per[o.delivery_partner_id]
             p['name'], p['town'] = o.delivery_partner.full_name, o.delivery_partner.town or ''
             p['deliveries'] += 1
-            p['minutes'].append((o.updated_at - o.created_at).total_seconds() / 60)
+            # Recorded delivery time where available; older orders use their last update.
+            p['minutes'].append(minutes(o.created_at, o.delivered_at or o.updated_at))
+            p['ride'].append(minutes(o.picked_up_at, o.delivered_at))
+        from billing.models import PartnerEarning
+        pay = (PartnerEarning.objects.filter(order__in=delivered)
+               .values('partner_id').annotate(total=Sum('total'), incentive=Sum('incentive')))
+        pay = {r['partner_id']: r for r in pay}
         # Assignment time: first offer to accepted offer.
         offers = DeliveryOffer.objects.filter(order__in=orders).values('order_id', 'status', 'offered_at', 'responded_at')
         first, accepted = {}, {}
@@ -184,9 +207,13 @@ class ReportView(AdminView):
             .annotate(total=Count('id'), ok=Count('id', filter=Q(status='accepted')))
         accept = {r['delivery_partner_id']: (r['ok'], r['total']) for r in offer_counts}
         all_minutes = [m for p in per.values() for m in p['minutes']]
+        all_ride = [m for p in per.values() for m in p['ride']]
         table = [{'Partner': p['name'], 'Town': p['town'], 'Deliveries': p['deliveries'],
-                  'Average minutes, order to delivered (approx.)': round(sum(p['minutes']) / len(p['minutes'])) if p['minutes'] else 0,
-                  'Offers accepted %': pct(*accept.get(uid, (0, 0)))}
+                  'Average minutes, order to delivered': avg(p['minutes']),
+                  'Average minutes, pickup to delivered': avg(p['ride']),
+                  'Offers accepted %': pct(*accept.get(uid, (0, 0))),
+                  'Pay recorded (₹)': money(pay.get(uid, {}).get('total')),
+                  'of which incentives (₹)': money(pay.get(uid, {}).get('incentive'))}
                  for uid, p in sorted(per.items(), key=lambda kv: -kv[1]['deliveries'])]
         online_now = DeliveryPartner.objects.filter(status='approved', is_online=True)
         if towns is not None:
@@ -194,11 +221,14 @@ class ReportView(AdminView):
         return {'summary': {
             'active_partners': len(per), 'completed_deliveries': delivered.count(), 'online_now': online_now.count(),
             'average_assignment_minutes': round(sum(waits) / len(waits), 1) if waits else None,
-            'average_delivery_minutes': round(sum(all_minutes) / len(all_minutes)) if all_minutes else None,
+            'average_delivery_minutes': avg(all_minutes),
+            'average_ride_minutes': avg(all_ride),
+            'rider_pay': money(sum((r['total'] or D0) for r in pay.values())),
+            'incentive_spend': money(sum((r['incentive'] or D0) for r in pay.values())),
             'cancelled_orders': orders.filter(status__in=FAILED_STATUSES).count(),
         }, 'table': table,
-            'note': 'Delivery time is from order placed to the last update of a delivered order, so it is approximate. '
-                    'Rider earnings and incentive spend come with the rider pay rules.'}
+            'note': 'Stage times are recorded from 11 Dec 2026; older orders use their last update. '
+                    'Rider pay is recorded from the Phase 6 release; older deliveries are not included.'}
 
     # ── finance ────────────────────────────────────────────────────────────
     def finance(self, orders, start, end, towns):
