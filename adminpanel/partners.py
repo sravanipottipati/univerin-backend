@@ -140,6 +140,7 @@ class PartnerDetailView(AdminView):
                                'status': o.status, 'dp_status': o.dp_status, 'total': money(o.total_amount),
                                'created_at': o.created_at.isoformat()} for o in recent],
             'can_manage': request.user.can('partners.manage'),
+            'payout': __import__('delivery_partner.payout', fromlist=['payout_json']).payout_json(dp),
             'town_choices': [t.name for t in __import__('adminpanel.models', fromlist=['Town']).Town.objects.order_by('name')
                              if request.user.sees_town(t.name)] if request.user.can('partners.manage') else [],
         })

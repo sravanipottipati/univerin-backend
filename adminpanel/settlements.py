@@ -71,8 +71,20 @@ def build_restaurant_lines(orders):
     return lines
 
 
+def partner_bank(u):
+    dp = getattr(u, 'delivery_partner', None)
+    b = {'phone': u.phone_number or ''}
+    if dp and dp.payout_method == 'upi':
+        b.update({'method': 'UPI', 'upi': dp.upi_id})
+    elif dp and dp.payout_method == 'bank':
+        b.update({'method': 'Bank', 'name': dp.bank_account_name, 'account': dp.bank_account_number, 'ifsc': dp.bank_ifsc})
+    if dp and dp.payout_updated_at and timezone.now() - dp.payout_updated_at < timedelta(hours=48):
+        b['warning'] = 'Payout details changed in the last 48 hours: confirm with the partner before paying.'
+    return b
+
+
 def build_partner_lines(orders):
-    orders = orders.filter(delivery_partner__isnull=False).select_related('delivery_partner')
+    orders = orders.filter(delivery_partner__isnull=False).select_related('delivery_partner', 'delivery_partner__delivery_partner')
     earned = {e.order_id: e for e in PartnerEarning.objects.filter(order__in=orders)}
     per = defaultdict(lambda: {'orders': [], 'pay': D0, 'incentive': D0, 'cod': D0})
     for o in orders:
@@ -95,7 +107,7 @@ def build_partner_lines(orders):
                           gross=gross, deductions=p['cod'], amount=gross - p['cod'],
                           detail={'delivery_pay': money(p['pay']), 'incentives': money(p['incentive']),
                                   'cod_cash_collected': money(p['cod'])},
-                          bank={'phone': u.phone_number or ''}))
+                          bank=partner_bank(u)))
     return lines
 
 

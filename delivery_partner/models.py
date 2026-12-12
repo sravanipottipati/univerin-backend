@@ -41,6 +41,14 @@ class DeliveryPartner(models.Model):
     status           = models.CharField(max_length=25, choices=STATUS_CHOICES, default='pending_kyc')
     rejection_reason = models.TextField(blank=True, null=True)
 
+    # Where the partner's earnings are paid (Phase 7 settlements, 12 Dec 2026).
+    payout_method = models.CharField(max_length=4, choices=(('upi', 'UPI'), ('bank', 'Bank account')), blank=True, default='')
+    upi_id = models.CharField(max_length=100, blank=True, default='')
+    bank_account_name = models.CharField(max_length=120, blank=True, default='')
+    bank_account_number = models.CharField(max_length=20, blank=True, default='')
+    bank_ifsc = models.CharField(max_length=11, blank=True, default='')
+    payout_updated_at = models.DateTimeField(null=True, blank=True)
+
     is_online = models.BooleanField(default=False)
     current_latitude = models.FloatField(null=True, blank=True)
     current_longitude = models.FloatField(null=True, blank=True)

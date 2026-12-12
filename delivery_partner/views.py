@@ -195,3 +195,30 @@ class DPAvailabilityView(APIView):
         if err:
             return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
         return Response({'preferences': preference_json(dp)})
+
+
+class DPPayoutView(APIView):
+    """GET/PUT where the partner's earnings are paid (UPI or bank)."""
+    permission_classes = [IsAuthenticated]
+
+    def _dp(self, request):
+        if request.user.user_type != 'delivery_partner':
+            return None
+        return DeliveryPartner.objects.filter(user=request.user).first()
+
+    def get(self, request):
+        from delivery_partner.payout import payout_json
+        dp = self._dp(request)
+        if not dp:
+            return Response({'error': 'Not a delivery partner account'}, status=status.HTTP_403_FORBIDDEN)
+        return Response({'payout': payout_json(dp)})
+
+    def put(self, request):
+        from delivery_partner.payout import payout_json, save_payout
+        dp = self._dp(request)
+        if not dp:
+            return Response({'error': 'Not a delivery partner account'}, status=status.HTTP_403_FORBIDDEN)
+        err = save_payout(dp, request.data)
+        if err:
+            return Response({'error': err}, status=status.HTTP_400_BAD_REQUEST)
+        return Response({'payout': payout_json(dp)})

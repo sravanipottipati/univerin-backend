@@ -60,3 +60,61 @@ def checkout_quote(request):
         'coupon_error': coupon_error,
         'available_coupons': available,
     })
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def my_agreement(request):
+    """The terms a restaurant works under (seller app → My agreement).
+
+    Shows the terms in use now and, while the new billing is still being
+    approved, the terms that will apply when it is switched on, including any
+    special commission agreed for this restaurant (Commercial rules).
+    """
+    from decimal import Decimal
+    from django.conf import settings
+    from django.utils import timezone
+
+    from orders.commission import PLATFORM_COMMISSION_RATE
+    from orders.checkout_pricing import PLATFORM_FEE
+    from .commercial import apply_rules, live_rules
+    from .config import active_config, rules_from_config
+
+    vendor = getattr(request.user, 'vendor', None) if request.user.user_type == 'vendor' else None
+    if vendor is None:
+        return Response({'error': 'Only restaurants have an agreement.'}, status=403)
+    pct = lambda d: f'{Decimal(d).normalize():f}%'
+    rules, applied = apply_rules(rules_from_config(active_config()), vendor)
+    special = []
+    by_id = {r.id: r for r in live_rules()}
+    for a in applied:
+        r = by_id.get(a['rule_id'])
+        if r:
+            special.append({'name': r.name, 'type': a['type'], 'value': a['value'],
+                            'until': r.ends_at and timezone.localtime(r.ends_at).strftime('%d %b %Y')})
+    new_terms = {
+        'commission': pct(rules.commission_rate), 'commission_gst': pct(rules.commission_gst_rate),
+        'delivery_share': pct(rules.contribution_rate), 'free_delivery_above': f'₹{rules.mov:.0f}',
+        'food_gst': pct(rules.restaurant_gst_rate), 'tds': pct(rules.tds_rate),
+        'platform_fee': f'₹{rules.platform_fee:.0f} + {pct(rules.platform_gst_rate)} GST (paid by the customer)',
+    }
+    current_terms = {
+        'commission': pct(PLATFORM_COMMISSION_RATE), 'commission_gst': '18%', 'tcs': '1%',
+        'platform_fee': f'₹{PLATFORM_FEE:.0f} + 18% GST (paid by the customer)',
+    }
+    v2_for_all = getattr(settings, 'BILLING_V2_ENABLED', False)
+    return Response({
+        'shop': vendor.shop_name,
+        'in_use': 'new' if v2_for_all else 'current',
+        'current_terms': None if v2_for_all else current_terms,
+        'new_terms': new_terms,
+        'special': special,
+        'rules': [
+            'Accept or reject each order within 10 minutes; orders not accepted in time are cancelled and refunded.',
+            'Keep shop timings, breaks and the Open switch up to date; customers cannot order while you are closed.',
+            'Coupons you create are paid by your restaurant. Dine-in coupons are applied on your own bill.',
+            'Payouts are made after each settlement period, to the bank account in your shop details.',
+            'An FSSAI licence number and certificate photo must be kept on file.',
+        ],
+        'note': 'UNIVERIN informs you before any change to these terms. Questions: contact UNIVERIN support.',
+    })
