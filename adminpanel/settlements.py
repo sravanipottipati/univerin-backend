@@ -67,7 +67,9 @@ def build_restaurant_lines(orders):
                           gross=p['food'], amount=p['payable'], deductions=p['food'] - p['payable'],
                           detail={k: money(p[k]) for k in ('commission', 'commission_gst', 'contribution', 'tds')},
                           bank={'name': v.bank_account_name or '', 'account': v.bank_account_number or '',
-                                'ifsc': v.bank_ifsc_code or '', 'bank': v.bank_name or ''}))
+                                'ifsc': v.bank_ifsc_code or '', 'bank': v.bank_name or '',
+                                **({'warning': 'Bank details changed in the last 48 hours: confirm with the restaurant before paying.'}
+                                   if v.bank_changed_at and timezone.now() - v.bank_changed_at < timedelta(hours=48) else {})}))
     return lines
 
 

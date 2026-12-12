@@ -35,6 +35,7 @@ class Vendor(models.Model):
     bank_account_number = models.CharField(max_length=20,  blank=True, null=True)
     bank_ifsc_code      = models.CharField(max_length=11,  blank=True, null=True)
     bank_name           = models.CharField(max_length=100, blank=True, null=True)
+    bank_changed_at     = models.DateTimeField(null=True, blank=True)   # Phase 9: payout-change warning
     user                    = models.OneToOneField(User, on_delete=models.CASCADE, related_name='vendor')
     shop_name               = models.CharField(max_length=200)
     category                = models.CharField(max_length=20, choices=CATEGORY_CHOICES)

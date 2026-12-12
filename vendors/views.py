@@ -235,10 +235,14 @@ class MyShopView(APIView):
             vendor = request.user.vendor
         except Exception:
             return Response({'error': 'You do not have a shop yet'}, status=404)
-        allowed_fields = ['shop_name', 'address', 'town', 'state', 'gstin', 'pan', 'fssai_number', 'phone_number', 'description', 'delivery_radius', 'delivery_time', 'latitude', 'longitude', 'category', 'min_order', 'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name', 'opening_time', 'closing_time', 'weekly_off']
+        # Phase 9: category and minimum order are set by UNIVERIN (the app shows them locked).
+        allowed_fields = ['shop_name', 'address', 'town', 'state', 'gstin', 'pan', 'fssai_number', 'phone_number', 'description', 'delivery_radius', 'delivery_time', 'latitude', 'longitude', 'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name', 'opening_time', 'closing_time', 'weekly_off']
+        bank_fields = ('bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name')
+        bank_before = tuple((getattr(vendor, f) or '') for f in bank_fields)
         for field in allowed_fields:
             if field in request.data:
                 setattr(vendor, field, request.data[field])
+        bank_changed = any(bank_before) and tuple((getattr(vendor, f) or '') for f in bank_fields) != bank_before
         # Timings must be real times (they now decide when the shop takes orders).
         from .hours import clean_breaks, parse
         for f in ('opening_time', 'closing_time'):
@@ -288,7 +292,14 @@ class MyShopView(APIView):
                 if lat and lng:
                     vendor.latitude = lat
                     vendor.longitude = lng
+        if bank_changed:
+            from django.utils import timezone as tz
+            vendor.bank_changed_at = tz.now()
         vendor.save()
+        if bank_changed:
+            from orders.views import create_notification
+            create_notification(user=request.user, notif_type='settlement', title='Bank details changed',
+                                message='Your shop bank details were changed just now. If this was not you, contact UNIVERIN support at once.')
         return Response({
             'message': 'Shop updated successfully',
             'vendor': VendorOwnerSerializer(vendor, context={'request': request}).data

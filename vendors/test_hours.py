@@ -67,3 +67,21 @@ class ClosedMessageTests(TestCase):
         self.assertIn('4:00 PM', closed_message({'open': False, 'reason': 'break', 'opens_at': '4:00 PM'}))
         self.assertIn('Tomorrow 9:00 AM', closed_message({'open': False, 'reason': 'after_closing', 'opens_at': 'Tomorrow 9:00 AM'}))
         self.assertIn('at 9:00 AM', closed_message({'open': False, 'reason': 'before_opening', 'opens_at': '9:00 AM'}))
+
+
+class EditShopSecurityTests(TestCase):
+    def test_locked_fields_and_bank_change_notice(self):
+        from unittest.mock import patch
+        from rest_framework.test import APIClient
+        from orders.models import Notification
+        owner = User.objects.create(full_name='O', phone_number='9932000001', user_type='vendor')
+        v = Vendor.objects.create(user=owner, shop_name='S', category='cafe', phone_number='9', address='x', town='Kodur',
+                                  min_order=350, bank_account_number='111122223333', bank_ifsc_code='SBIN0001234')
+        c = APIClient(); c.force_authenticate(owner)
+        with patch('orders.push_service.queue_push_notification'):
+            c.patch('/api/vendors/myshop/', {'category': 'bakery', 'min_order': 0, 'bank_account_number': '999988887777'}, format='json')
+        v.refresh_from_db()
+        self.assertEqual((v.category, int(v.min_order)), ('cafe', 350))
+        self.assertEqual(v.bank_account_number, '999988887777')
+        self.assertIsNotNone(v.bank_changed_at)
+        self.assertTrue(Notification.objects.filter(user=owner, title='Bank details changed').exists())
