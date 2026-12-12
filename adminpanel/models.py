@@ -340,3 +340,33 @@ class CommercialRule(models.Model):
         if self.ends_at and self.ends_at <= at:
             return 'expired'
         return 'active'
+
+
+class Alert(models.Model):
+    """Something an admin should look at (founder's document, section 17).
+
+    Opened by the alert scan; closed automatically when the problem goes away,
+    or by an admin with a note. `key` stops the same problem opening twice.
+    """
+    SEVERITIES = (('info', 'Info'), ('warning', 'Warning'), ('critical', 'Critical'))
+    STATUSES = (('open', 'Open'), ('acknowledged', 'Being handled'), ('resolved', 'Resolved'))
+
+    key = models.CharField(max_length=120, db_index=True)
+    kind = models.CharField(max_length=40)
+    severity = models.CharField(max_length=10, choices=SEVERITIES)
+    title = models.CharField(max_length=200)
+    detail = models.TextField(blank=True, default='')
+    town = models.CharField(max_length=100, blank=True, default='')
+    entity = models.CharField(max_length=30, blank=True, default='')
+    entity_id = models.CharField(max_length=64, blank=True, default='')
+    status = models.CharField(max_length=14, choices=STATUSES, default='open')
+    assigned_to = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    created_at = models.DateTimeField(default=timezone.now)
+    last_seen_at = models.DateTimeField(default=timezone.now)
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.ForeignKey(AdminAccount, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    resolution = models.TextField(blank=True, default='')
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['status', 'key'])]
