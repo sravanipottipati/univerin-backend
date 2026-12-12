@@ -49,6 +49,10 @@ class Vendor(models.Model):
     opening_time            = models.CharField(max_length=10, blank=True, default='')
     closing_time            = models.CharField(max_length=10, blank=True, default='')
     weekly_off              = models.CharField(max_length=10, choices=WEEKLY_OFF_CHOICES, default='None')
+    # Founder, 12 Dec 2026: breaks inside shop hours, e.g. [{"start": "2:00 PM", "end": "4:00 PM"}],
+    # and more than one category (e.g. a cafe that is also a bakery).
+    breaks                  = models.JSONField(default=list, blank=True)
+    extra_categories        = models.JSONField(default=list, blank=True)
     fssai_certificate       = models.ImageField(upload_to="fssai_certificates/", blank=True, null=True)
     banner_image            = CloudinaryField('image', folder='univerin/shop_banners', blank=True, null=True)
     latitude                = models.FloatField(null=True, blank=True)

@@ -65,9 +65,37 @@ class VendorSerializer(serializers.ModelSerializer):
                   'is_open', 'status', 'products',
                   'distance', 'created_at',
                   'min_order_value', 'min_order', 'gstin', 'fssai_number', 'banner_image',
-                  'opening_time', 'closing_time', 'weekly_off']
+                  'opening_time', 'closing_time', 'weekly_off',
+                  'breaks', 'categories', 'closed_reason', 'opens_at']
         # Public shop data. Bank details and PAN are private: they are
         # only in VendorOwnerSerializer, for the seller's own shop.
+
+    # Buyers see whether the shop takes orders NOW: the Open switch plus
+    # timings, breaks and the weekly holiday (vendors/hours.py, 12 Dec 2026).
+    is_open = serializers.SerializerMethodField()
+    closed_reason = serializers.SerializerMethodField()
+    opens_at = serializers.SerializerMethodField()
+    categories = serializers.SerializerMethodField()
+
+    def _status(self, obj):
+        cache = self.context.setdefault('_open_status', {})
+        if obj.pk not in cache:
+            from .hours import status as shop_status
+            cache[obj.pk] = shop_status(obj)
+        return cache[obj.pk]
+
+    def get_is_open(self, obj):
+        return self._status(obj)['open']
+
+    def get_closed_reason(self, obj):
+        st = self._status(obj)
+        return None if st['open'] else st['reason']
+
+    def get_opens_at(self, obj):
+        return self._status(obj)['opens_at']
+
+    def get_categories(self, obj):
+        return [obj.category] + [c for c in (obj.extra_categories or []) if c != obj.category]
 
     min_order_value = serializers.SerializerMethodField()
     # The shop photo as a full https address (like product photos), not
@@ -107,7 +135,15 @@ class VendorOwnerSerializer(VendorSerializer):
         fields = VendorSerializer.Meta.fields + [
             'pan', 'bank_account_name', 'bank_account_number',
             'bank_ifsc_code', 'bank_name', 'fssai_certificate',
+            'open_now', 'extra_categories',
         ]
+
+    # The seller's own Open switch stays as they set it; open_now adds the timings.
+    is_open = serializers.BooleanField(read_only=True)
+    open_now = serializers.SerializerMethodField()
+
+    def get_open_now(self, obj):
+        return self._status(obj)['open']
 
 
 # ─── VENDOR REGISTER SERIALIZER ───────────────────────────────────────────────

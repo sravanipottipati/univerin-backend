@@ -1,4 +1,5 @@
-from django.db.models import prefetch_related_objects
+import json
+from django.db.models import Q, prefetch_related_objects
 
 def auto_geocode(address, town):
     """Convert address to GPS coordinates using Google Geocoding API"""
@@ -80,7 +81,8 @@ class NearbyShopsView(APIView):
         if town and not has_gps:
             shops = shops.filter(town__icontains=town)
         if category:
-            shops = shops.filter(category=category)
+            # Main category or one of the shop's extra categories (12 Dec 2026).
+            shops = shops.filter(Q(category=category) | Q(extra_categories__icontains=f'"{category}"'))
 
         shops = list(shops)
         # Each shop's products and sizes come in 2 queries in total, not
@@ -237,6 +239,35 @@ class MyShopView(APIView):
         for field in allowed_fields:
             if field in request.data:
                 setattr(vendor, field, request.data[field])
+        # Timings must be real times (they now decide when the shop takes orders).
+        from .hours import clean_breaks, parse
+        for f in ('opening_time', 'closing_time'):
+            if f in request.data and request.data[f] and not parse(request.data[f]):
+                return Response({'error': 'Use a time like 9:00 AM.'}, status=400)
+        if 'breaks' in request.data:
+            raw = request.data.get('breaks')
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw or '[]')
+                except ValueError:
+                    return Response({'error': 'Breaks are not valid.'}, status=400)
+            breaks, err = clean_breaks(raw, vendor.opening_time, vendor.closing_time)
+            if err:
+                return Response({'error': err}, status=400)
+            vendor.breaks = breaks
+        if 'extra_categories' in request.data:
+            raw = request.data.get('extra_categories')
+            if isinstance(raw, str):
+                try:
+                    raw = json.loads(raw or '[]')
+                except ValueError:
+                    raw = None
+            allowed = {'restaurant', 'bakery', 'cafe', 'juice_shop'}
+            if not isinstance(raw, list) or any(c not in allowed for c in raw):
+                return Response({'error': 'Choose categories from the list.'}, status=400)
+            vendor.extra_categories = sorted({c for c in raw if c != vendor.category})
+        elif 'category' in request.data and vendor.category in (vendor.extra_categories or []):
+            vendor.extra_categories = [c for c in vendor.extra_categories if c != vendor.category]
         if 'banner_image' in request.FILES:
             vendor.banner_image = request.FILES['banner_image']
         # FSSAI certificate photo. The old signup screen asked for it but never
@@ -567,7 +598,7 @@ class PopularProductsView(APIView):
         elif town:
             vendors = vendors.filter(town__icontains=town)
         if category:
-            vendors = vendors.filter(category=category)
+            vendors = vendors.filter(Q(category=category) | Q(extra_categories__icontains=f'"{category}"'))
 
         last_30_days = datetime.now() - timedelta(days=30)
         popular_ids = list(OrderItem.objects.filter(

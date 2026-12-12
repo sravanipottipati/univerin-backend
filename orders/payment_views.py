@@ -174,6 +174,12 @@ def create_razorpay_only(request):
             status=400,
         )
 
+    # Shop timings and breaks (12 Dec 2026): no payment while it is closed.
+    from vendors.hours import closed_message, status as shop_status
+    shop_now = shop_status(vendor)
+    if not shop_now['open']:
+        return Response({'error': closed_message(shop_now), 'shop_closed': True, 'opens_at': shop_now['opens_at']}, status=400)
+
     address = data.get('delivery_address')
     if not isinstance(address, str) or not address.strip():
         return Response(
