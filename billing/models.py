@@ -234,3 +234,28 @@ class SettlementOrder(models.Model):
 
     class Meta:
         constraints = [models.UniqueConstraint(fields=['order', 'kind'], name='order_settled_once_per_kind')]
+
+
+class PricingModelRequest(models.Model):
+    """A restaurant asks to change its billing model (founder's brief, 13 Dec 2026).
+
+    The Town Admin (or above) approves; the new model starts the next day at
+    midnight. Kept forever as the agreement history: who asked, who decided,
+    old and new model, reason, dates.
+    """
+    STATUSES = (('pending', 'Waiting for approval'), ('approved', 'Approved'), ('rejected', 'Rejected'),
+                ('withdrawn', 'Withdrawn'))
+    vendor = models.ForeignKey('vendors.Vendor', on_delete=models.CASCADE, related_name='model_requests')
+    from_model = models.CharField(max_length=1)
+    to_model = models.CharField(max_length=1)
+    status = models.CharField(max_length=10, choices=STATUSES, default='pending')
+    requested_by = models.ForeignKey('users.User', on_delete=models.PROTECT, related_name='+')
+    requested_at = models.DateTimeField(auto_now_add=True)
+    decided_by = models.CharField(max_length=120, blank=True, default='')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True, default='')
+    starts_at = models.DateTimeField(null=True, blank=True)
+    terms = models.JSONField(default=dict, blank=True)        # the rates shown to the seller when they chose
+
+    class Meta:
+        ordering = ['-requested_at']

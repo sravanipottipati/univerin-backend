@@ -299,6 +299,8 @@ RAZORPAY_AUTO_REFUNDS_ENABLED = (
 
 # Automatic daily (T+1) settlement drafts, founder's brief 13 Dec 2026 — off until approved.
 AUTO_SETTLEMENTS_ENABLED = os.environ.get("AUTO_SETTLEMENTS_ENABLED", "False") == "True"
+# Automatic runs are approved for lines up to this amount (₹); bigger lines wait. 0 = approve by hand.
+SETTLEMENT_AUTO_APPROVE_LIMIT = int(os.environ.get("SETTLEMENT_AUTO_APPROVE_LIMIT", "5000"))
 
 
 # Crash reporting: active only when SENTRY_DSN is set in Railway.

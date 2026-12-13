@@ -39,6 +39,8 @@ class Vendor(models.Model):
     # Billing model (13 Dec 2026): 'A' = UNIVERIN margin on top, 'B' = 10% commission.
     # Changed only through an approved agreement; orders keep the model they were placed with.
     pricing_model       = models.CharField(max_length=1, default='B', choices=(('A', 'Model A: UNIVERIN margin'), ('B', 'Model B: commission')))
+    pricing_model_next  = models.CharField(max_length=1, blank=True, default='')   # approved change, waiting for its start
+    pricing_model_from  = models.DateTimeField(null=True, blank=True)
     user                    = models.OneToOneField(User, on_delete=models.CASCADE, related_name='vendor')
     shop_name               = models.CharField(max_length=200)
     category                = models.CharField(max_length=20, choices=CATEGORY_CHOICES)

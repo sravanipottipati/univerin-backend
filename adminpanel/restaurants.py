@@ -150,6 +150,7 @@ class RestaurantDetailView(AdminView):
             'history': [{'at': h['created_at'].isoformat(), 'by': h['actor_email'], 'action': h['action'],
                          'reason': h['reason']} for h in history],
             'can_manage': request.user.can('restaurants.manage'),
+            'billing_model': __import__('adminpanel.model_requests', fromlist=['model_info']).model_info(v, request.user),
             'is_senior': is_senior(request.user),
             'town_choices': [t.name for t in Town.objects.order_by('name') if request.user.sees_town(t.name)]
                             if request.user.can('restaurants.manage') else [],

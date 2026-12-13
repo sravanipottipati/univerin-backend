@@ -215,6 +215,7 @@ def run_daily(now=None):
         except IntegrityError:
             continue
         if s is not None:
+            auto_approve(s)
             made.append(s)
     AdminSetting.objects.update_or_create(key=AUTO_KEY, defaults={'value': {'day': str(day), 'at': now.isoformat(),
                                                                             'made': [s.id for s in made]}})
@@ -225,6 +226,23 @@ def run_daily(now=None):
                                 after={'kind': s.kind, 'from': str(s.period_from), 'to': str(s.period_to),
                                        'payees': s.lines.count(), 'automatic': True})
     return made
+
+
+def auto_approve(s):
+    """Founder (13 Dec 2026): approve automatic runs; a line above the limit waits for a person.
+
+    AUTO_APPROVE_LIMIT (₹, default 5,000; 0 turns automatic approval off).
+    """
+    from django.conf import settings
+    limit = Decimal(str(getattr(settings, 'SETTLEMENT_AUTO_APPROVE_LIMIT', 5000)))
+    if limit <= 0:
+        return
+    for line in s.lines.filter(status='pending', amount__gt=limit):
+        line.status = 'on_hold'
+        line.hold_reason = f'Above ₹{limit:,.0f}: check the amount, then Release to pay.'
+        line.save(update_fields=['status', 'hold_reason'])
+    s.status, s.approved_by, s.approved_at = 'approved', f'Automatic (lines up to ₹{limit:,.0f})', timezone.now()
+    s.save(update_fields=['status', 'approved_by', 'approved_at'])
 
 
 BANK_FILE_COLUMNS = ('Beneficiary name', 'Account number', 'IFSC', 'UPI ID', 'Amount', 'Narration', 'Payee type', 'Town', 'Line ID')

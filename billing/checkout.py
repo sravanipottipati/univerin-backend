@@ -43,7 +43,8 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
     rules, applied_rules = apply_rules(rules_from_config(config), vendor)
     # The restaurant's billing model (Model A margin or Model B commission).
     from dataclasses import replace as _replace
-    rules = _replace(rules, pricing_model=getattr(vendor, 'pricing_model', None) or 'B')
+    from .choice import effective_model
+    rules = _replace(rules, pricing_model=effective_model(vendor))
 
     # Reuse the existing product, variant, stock and customisation checks.
     _, validated = calculate_product_subtotal(vendor, items)

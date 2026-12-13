@@ -61,7 +61,8 @@ class AutoSettlementTests(TestCase):
         made = run_daily(local(self.today, 7))
         self.assertEqual([s.kind for s in made], ['restaurant'])              # no partner deliveries
         s = made[0]
-        self.assertEqual((s.period_from, s.status, s.created_by), (self.day, 'draft', 'Automatic (daily)'))
+        self.assertEqual((s.period_from, s.status, s.created_by), (self.day, 'approved', 'Automatic (daily)'))
+        self.assertIn('5,000', s.approved_by)
         lines = {l.payee_name: l for l in s.lines.all()}
         a, b = lines['Margin Meals'], lines['No Bank Biryani']
         self.assertEqual((a.gross, a.deductions, a.amount, a.status), (D('180.00'), D('0.00'), D('180.00'), 'pending'))
@@ -83,8 +84,6 @@ class AutoSettlementTests(TestCase):
         s = run_daily(local(self.today, 7))[0]
         c = signed_in('super_admin', scope_all=True)
         h = {'HTTP_X_ADMIN_CSRF': c.get(API + 'auth/me/').data['csrf']}
-        self.assertEqual(c.get(API + f'settlements/{s.id}/?download=bank').status_code, 400)    # draft
-        c.post(API + f'settlements/{s.id}/approve/', format='json', **h)
         r = c.get(API + f'settlements/{s.id}/?download=bank')
         self.assertEqual(r.status_code, 200)
         text = r.content.decode('utf-8-sig')
@@ -98,3 +97,16 @@ class AutoSettlementTests(TestCase):
         d = c.get(API + f'reports/finance/?from={self.day}&to={self.today}').data['summary']
         self.assertEqual((d['commission'], d['model_a_margin'], d['model_a_delivery_allocation']), ('18.00', '27.00', '18.00'))
         self.assertEqual(d['univerin_revenue'], '65.00')                      # 18 + 27 + 10 + 10
+
+
+    @override_settings(SETTLEMENT_AUTO_APPROVE_LIMIT=100)
+    def test_lines_above_limit_wait_for_a_person(self):
+        s = run_daily(local(self.today, 7))[0]
+        a = s.lines.get(payee_name='Margin Meals')
+        self.assertEqual(a.status, 'on_hold')                               # ₹180 > ₹100
+        self.assertIn('Release', a.hold_reason)
+
+    @override_settings(SETTLEMENT_AUTO_APPROVE_LIMIT=0)
+    def test_no_auto_approval_when_limit_is_zero(self):
+        s = run_daily(local(self.today, 7))[0]
+        self.assertEqual(s.status, 'draft')

@@ -106,6 +106,13 @@ def find_problems(now=None):
         add(f'restaurant_pending:{v.id}', kind='documents', severity='info',
             title=f'New restaurant waiting for approval: {v.shop_name}', town=v.town,
             entity='restaurant', entity_id=str(v.id))
+    # Restaurants asking to change billing model (Model A / Model B).
+    from billing.models import PricingModelRequest
+    for r in PricingModelRequest.objects.filter(status='pending').select_related('vendor'):
+        add(f'model_request:{r.id}', kind='agreement', severity='info',
+            title=f'{r.vendor.shop_name} wants Model {r.to_model} (now Model {r.from_model})',
+            detail='Open the restaurant and approve or reject. It starts the next day.',
+            town=r.vendor.town, entity='restaurant', entity_id=str(r.vendor_id))
     # Live restaurants without an FSSAI certificate photo (old signup screen never sent it).
     for v in Vendor.objects.filter(status='approved').filter(Q(fssai_certificate='') | Q(fssai_certificate__isnull=True)):
         add(f'fssai_missing:{v.id}', kind='documents', severity='warning',

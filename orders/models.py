@@ -190,6 +190,7 @@ class Notification(models.Model):
         ('welcome',          'Welcome'),
         ('coupon',           'Coupon reminder'),
         ('demand',           'High demand nearby'),
+        ('agreement',        'Agreement update'),
     )
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

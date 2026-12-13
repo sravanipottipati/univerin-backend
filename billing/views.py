@@ -103,7 +103,18 @@ def my_agreement(request):
         'platform_fee': f'₹{PLATFORM_FEE:.0f} + 18% GST (paid by the customer)',
     }
     v2_for_all = getattr(settings, 'BILLING_V2_ENABLED', False)
+    from .choice import effective_model, terms_for
+    from .models import PricingModelRequest
+    pending = PricingModelRequest.objects.filter(vendor=vendor, status='pending').first()
+    model = {
+        'current': effective_model(vendor),
+        'next': vendor.pricing_model_next or None,
+        'next_from': vendor.pricing_model_from and timezone.localtime(vendor.pricing_model_from).strftime('%d %b %Y'),
+        'pending': pending and {'to': pending.to_model, 'at': pending.requested_at.isoformat()},
+        'models': terms_for(vendor),
+    }
     return Response({
+        'model': model,
         'shop': vendor.shop_name,
         'in_use': 'new' if v2_for_all else 'current',
         'current_terms': None if v2_for_all else current_terms,
@@ -118,3 +129,20 @@ def my_agreement(request):
         ],
         'note': 'UNIVERIN informs you before any change to these terms. Questions: contact UNIVERIN support.',
     })
+
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def choose_model(request):
+    """Seller asks to move to Model A or B; an admin approves; it starts the next day."""
+    from .choice import request_change
+    vendor = getattr(request.user, 'vendor', None) if request.user.user_type == 'vendor' else None
+    if vendor is None:
+        return Response({'error': 'Only restaurants can choose a billing model.'}, status=403)
+    if request.data.get('accept') is not True:
+        return Response({'error': 'Please accept the terms of the model.'}, status=400)
+    try:
+        req = request_change(vendor, request.user, str(request.data.get('model') or '').upper())
+    except ValueError as e:
+        return Response({'error': str(e)}, status=400)
+    return Response({'ok': True, 'pending': {'to': req.to_model, 'at': req.requested_at.isoformat()}}, status=201)

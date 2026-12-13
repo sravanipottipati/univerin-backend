@@ -167,7 +167,12 @@ class ShopDetailView(APIView):
             # Products and their sizes in 2 queries, not 1 per product.
             prefetch_related_objects([vendor], 'products__variants')
             serializer = VendorSerializer(vendor, context={'request': request})
-            return Response(serializer.data)
+            data = serializer.data
+            from billing.choice import Pricer
+            pricer = Pricer(request.user)
+            if data.get('products'):
+                data['products'] = [pricer.product(vendor, dict(p)) for p in data['products']]
+            return Response(data)
         except Vendor.DoesNotExist:
             return Response(
                 {'error': 'Shop not found'},
@@ -204,10 +209,12 @@ class ShopProductsView(APIView):
             vendor   = Vendor.objects.get(id=vendor_id, status='approved', is_visible=True)
             products = list(Product.objects.filter(vendor=vendor).prefetch_related('variants'))
             serializer = ProductSerializer(products, many=True)
+            from billing.choice import Pricer
+            pricer = Pricer(request.user)      # buyers see Model A prices; the owner sees their own
             return Response({
                 'shop':     vendor.shop_name,
                 'count':    len(products),
-                'products': serializer.data
+                'products': [pricer.product(vendor, dict(p)) for p in serializer.data]
             })
         except Vendor.DoesNotExist:
             return Response(
@@ -439,12 +446,14 @@ class SearchView(APIView):
         else:
             products = products.order_by('name')
 
+        from billing.choice import Pricer
+        pricer = Pricer(request.user)
         product_data = []
         for p in products:
             product_data.append({
                 'id':                    str(p.id),
                 'name':                  p.name,
-                'price':                 str(p.price),
+                'price':                 pricer.price(p.vendor, str(p.price)),
                 'category':              p.category,
                 'description':           p.description or '',
                 'image_url':             p.image.url if p.image else None,
@@ -467,11 +476,13 @@ class WishlistView(APIView):
             user=request.user,
             product__vendor__is_visible=True
         ).select_related('product__vendor')
+        from billing.choice import Pricer
+        pricer = Pricer(request.user)
         data = [{
             'id':           str(w.id),
             'product_id':   str(w.product.id),
             'name':         w.product.name,
-            'price':        str(w.product.price),
+            'price':        pricer.price(w.product.vendor, str(w.product.price)),
             'shop_name':    w.product.vendor.shop_name,
             'shop_id':      str(w.product.vendor.id),
             'town':         w.product.vendor.town,
@@ -638,13 +649,15 @@ class PopularProductsView(APIView):
                 is_available=True,
             ).select_related('vendor').order_by('?')[:12])
 
+        from billing.choice import Pricer
+        pricer = Pricer(request.user)
         data = []
         for i, p in enumerate(products):
             data.append({
                 'id':           str(p.id),
                 'name':         p.name,
-                'price':        str(p.price),
-                'mrp':          str(p.mrp) if p.mrp else None,
+                'price':        pricer.price(p.vendor, str(p.price)),
+                'mrp':          pricer.price(p.vendor, str(p.mrp)) if p.mrp else None,
                 'category':     p.category,
                 'image_url':    p.image.url if p.image else None,
                 'vendor_id':    str(p.vendor.id),
