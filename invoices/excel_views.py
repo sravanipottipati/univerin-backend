@@ -437,7 +437,8 @@ def platform_invoices_zip(request):
     with zipfile.ZipFile(zip_buf, 'w', zipfile.ZIP_DEFLATED) as zf:
         for order in orders:
             try:
-                pdf_buf = generate_platform_invoice(order)
+                from .v2 import breakdown_of, buyer_bill
+                pdf_buf = buyer_bill(order) if breakdown_of(order) else generate_platform_invoice(order)
                 filename = f"platform_invoice_{order.order_number}.pdf"
                 zf.writestr(filename, pdf_buf.read())
             except Exception as e:
@@ -475,7 +476,8 @@ def commission_invoices_zip(request):
     with zipfile.ZipFile(zip_buf, 'w', zipfile.ZIP_DEFLATED) as zf:
         for order in orders:
             try:
-                pdf_buf = generate_commission_invoice(order)
+                from .v2 import breakdown_of, restaurant_order_statement
+                pdf_buf = restaurant_order_statement(order) if breakdown_of(order) else generate_commission_invoice(order)
                 filename = f"commission_invoice_{order.order_number}.pdf"
                 zf.writestr(filename, pdf_buf.read())
             except Exception as e:

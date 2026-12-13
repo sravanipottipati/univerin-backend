@@ -72,13 +72,14 @@ def order_money(o):
                 # Model A: UNIVERIN's remaining gross margin (not commission) and its delivery allocation.
                 'margin': (b.remaining_margin - b.margin_gst) if model_a else D0,
                 'allocation': b.delivery_allocation if model_a else D0,
+                'contribution': b.delivery_contribution,
                 'model': 'A' if model_a else 'B'}
     commission = o.commission_amount or D0
     return {'gmv': o.total_amount, 'food': o.subtotal or D0, 'commission': commission, 'platform_fee': o.platform_fee or D0,
             'gst': (o.gst_on_platform or D0) + (o.gst_on_delivery or D0) + commission * GST18,
             'delivery_fees': o.delivery_fee or D0,
             'restaurant_payable': (o.subtotal or D0) - commission - commission * GST18 - (o.tcs_amount or D0),
-            'partner': None, 'margin': D0, 'allocation': D0, 'model': 'B'}
+            'partner': None, 'margin': D0, 'allocation': D0, 'contribution': D0, 'model': 'B'}
 
 
 class ReportView(AdminView):
@@ -246,7 +247,7 @@ class ReportView(AdminView):
             n += 1
             t = by_town[(o.vendor.town or '').strip().title()]
             t['orders'] += 1
-            for k in ('gmv', 'commission', 'margin', 'allocation', 'platform_fee', 'gst', 'delivery_fees', 'restaurant_payable'):
+            for k in ('gmv', 'commission', 'margin', 'allocation', 'contribution', 'platform_fee', 'gst', 'delivery_fees', 'restaurant_payable'):
                 tot[k] += m[k]
                 t[k] += m[k]
         paid = RefundDecision.objects.filter(stage='paid', paid_at__range=(start, end)).select_related('refund__order__vendor')
@@ -256,6 +257,11 @@ class ReportView(AdminView):
             auto = auto.filter(town_q('order__vendor__town', towns))
         refunds = sum((d.amount for d in paid), D0) + sum((Decimal(r.amount_paise or 0) / 100 for r in auto), D0)
         revenue = tot['commission'] + tot['margin'] + tot['platform_fee']
+        # Delivery funding (founder's brief §8): what riders were paid vs the delivery money the orders brought in.
+        from billing.models import PartnerEarning
+        paid = PartnerEarning.objects.filter(order__in=rows).aggregate(t=Sum('total'), i=Sum('incentive'))
+        rider_pay, bonuses = paid['t'] or D0, paid['i'] or D0
+        delivery_money = tot['delivery_fees'] + tot['contribution'] + tot['allocation']
         table = [{'Town': name, 'Orders': int(v['orders']), 'GMV (₹)': money(v['gmv']),
                   'UNIVERIN revenue (₹)': money(v['commission'] + v['margin'] + v['platform_fee']),
                   'Revenue % of GMV': pct(float(v['commission'] + v['margin'] + v['platform_fee']), float(v['gmv'])),
@@ -265,6 +271,13 @@ class ReportView(AdminView):
             'orders': n, 'gmv': money(tot['gmv']),
             'univerin_revenue': money(revenue), 'commission': money(tot['commission']), 'platform_fees': money(tot['platform_fee']),
             'model_a_margin': money(tot['margin']), 'model_a_delivery_allocation': money(tot['allocation']),
+            'delivery_funding': {
+                'customer_delivery_fees': money(tot['delivery_fees']),
+                'restaurant_delivery_share_model_b': money(tot['contribution']),
+                'univerin_allocation_model_a': money(tot['allocation']),
+                'paid_to_riders': money(rider_pay), 'of_which_bonuses': money(bonuses),
+                'extra_paid_by_univerin': money(rider_pay - delivery_money),
+            },
             'gst_collected': money(tot['gst']), 'restaurant_payable': money(tot['restaurant_payable']),
             'delivery_fees_collected': money(tot['delivery_fees']), 'refunds_paid': money(refunds),
             'revenue_after_refunds': money(revenue - refunds),

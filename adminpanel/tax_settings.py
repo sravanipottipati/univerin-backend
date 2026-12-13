@@ -34,6 +34,9 @@ def current():
         'version': rules.version if config else 'built-in defaults',
         'since': config.effective_from.isoformat() if config else None,
         'rates': {k: str(getattr(rules, k).normalize()) for k in RATE_FIELDS},
+        # Bills say "Provisional" until a CA confirmation reference is saved (founder, 13 Dec 2026).
+        'ca_reference': (config.legal_reference if config else '') or '',
+        'ca_confirmed': bool(config and (config.legal_reference or '').strip()),
         'labels': RATE_FIELDS,
         'delivery_value_method': rules.delivery_value_method,
         'methods': METHODS,
@@ -72,6 +75,9 @@ class TaxSettingsView(AdminView):
         changed = {k: str(v.normalize()) for k, v in new.items() if str(v.normalize()) != before['rates'][k]}
         if method != before['delivery_value_method']:
             changed['delivery_value_method'] = method
+        ca_ref = (request.data.get('ca_reference', before['ca_reference']) or '').strip()[:500]
+        if ca_ref != before['ca_reference']:
+            changed['ca_reference'] = ca_ref or '(removed: bills are provisional again)'
         if not changed:
             return Response({'error': 'Nothing changed.'}, status=400)
         now = timezone.now()
@@ -82,7 +88,11 @@ class TaxSettingsView(AdminView):
                 notes=f'GST settings changed by {request.user.full_name or request.user.email} on the admin website: {reason}',
                 platform_fee=rules.platform_fee, commission_rate=rules.commission_rate,
                 contribution_rate=rules.contribution_rate, mov=rules.mov, tds_rate=rules.tds_rate,
-                delivery_value_method=method, **new)
+                delivery_value_method=method, legal_reference=ca_ref,
+                # Model A settings carry over unchanged.
+                margin_rate=rules.margin_rate, allocation_rate=rules.allocation_rate,
+                modela_food_gst_on=rules.modela_food_gst_on, modela_margin_gst_rate=rules.modela_margin_gst_rate,
+                modela_delivery_value_method=rules.modela_delivery_value_method, **new)
             for limit, fee in rules.delivery_bands:
                 DeliveryBand.objects.create(config=cfg, up_to_km=limit, fee=fee)
             audit(request, 'gst_settings_changed', entity='pricing', entity_id=cfg.id, reason=reason,

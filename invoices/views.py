@@ -14,7 +14,8 @@ def buyer_invoice(request, order_id):
         order = Order.objects.get(id=order_id, buyer=request.user)
     except Order.DoesNotExist:
         return Response({'error': 'Order not found'}, status=404)
-    buffer = generate_buyer_invoice(order)
+    from .v2 import breakdown_of, buyer_bill
+    buffer = buyer_bill(order) if breakdown_of(order) else generate_buyer_invoice(order)
     response = HttpResponse(buffer, content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="invoice_{str(order.id)[:8].upper()}.pdf"'
     return response
@@ -28,7 +29,8 @@ def commission_invoice(request, order_id):
         order = Order.objects.get(id=order_id, vendor=vendor)
     except Exception:
         return Response({'error': 'Order not found'}, status=404)
-    buffer = generate_commission_invoice(order)
+    from .v2 import breakdown_of, restaurant_order_statement
+    buffer = restaurant_order_statement(order) if breakdown_of(order) else generate_commission_invoice(order)
     response = HttpResponse(buffer, content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="commission_{str(order.id)[:8].upper()}.pdf"'
     return response
@@ -42,8 +44,9 @@ def seller_dashboard_invoice(request, order_id):
         order = Order.objects.get(id=order_id, vendor=vendor)
     except Exception:
         return Response({'error': 'Order not found'}, status=404)
+    from .v2 import breakdown_of, restaurant_order_statement
     try:
-        buffer = generate_seller_dashboard_invoice(order)
+        buffer = restaurant_order_statement(order) if breakdown_of(order) else generate_seller_dashboard_invoice(order)
     except Exception as e:
         import traceback
         print("PDF ERROR:", traceback.format_exc())
@@ -63,7 +66,13 @@ def settlement_statement(request):
     today = date.today()
     last_monday = today - timedelta(days=today.weekday()+7)
     last_sunday = last_monday + timedelta(days=6)
-    buffer = generate_settlement_statement(vendor, last_monday, last_sunday)
+    from billing.models import OrderPricingBreakdown
+    from .v2 import restaurant_statement
+    # Weeks with new-billing orders (Model A / B) get the new statement, which also lists older orders.
+    new_billing = OrderPricingBreakdown.objects.filter(order__vendor=vendor, order__created_at__date__gte=last_monday,
+                                                       order__created_at__date__lte=last_sunday).exists()
+    buffer = (restaurant_statement(vendor, last_monday, last_sunday) if new_billing
+              else generate_settlement_statement(vendor, last_monday, last_sunday))
     response = HttpResponse(buffer, content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="settlement_{vendor.shop_name}.pdf"'
     return response
@@ -96,8 +105,9 @@ def platform_invoice(request, order_id):
         order = Order.objects.get(id=order_id, buyer=request.user)
     except Order.DoesNotExist:
         return Response({'error': 'Order not found'}, status=404)
+    from .v2 import breakdown_of, buyer_bill
     try:
-        buffer = generate_platform_invoice(order)
+        buffer = buyer_bill(order) if breakdown_of(order) else generate_platform_invoice(order)
     except Exception as e:
         import traceback
         print("Platform invoice ERROR:", traceback.format_exc())

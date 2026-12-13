@@ -110,3 +110,15 @@ class AutoSettlementTests(TestCase):
     def test_no_auto_approval_when_limit_is_zero(self):
         s = run_daily(local(self.today, 7))[0]
         self.assertEqual(s.status, 'draft')
+
+    def test_finance_report_delivery_funding(self):
+        from billing.models import PartnerEarning
+        rider = User.objects.create(full_name='Ravi', phone_number='9950000009', user_type='delivery_partner')
+        at = local(self.day, 13)
+        PartnerEarning.objects.create(order=self.a, partner=rider, base_pay=D('38'), incentive=D('10'), total=D('48'), delivered_at=at)
+        PartnerEarning.objects.create(order=self.b, partner=rider, base_pay=D('38'), incentive=D('0'), total=D('38'), delivered_at=at)
+        c = signed_in('super_admin', scope_all=True)
+        f = c.get(API + f'reports/finance/?from={self.day}&to={self.today}').data['summary']['delivery_funding']
+        self.assertEqual(f['customer_delivery_fees'], '40.00')
+        self.assertEqual((f['restaurant_delivery_share_model_b'], f['univerin_allocation_model_a']), ('18.00', '18.00'))
+        self.assertEqual((f['paid_to_riders'], f['of_which_bonuses'], f['extra_paid_by_univerin']), ('86.00', '10.00', '10.00'))
