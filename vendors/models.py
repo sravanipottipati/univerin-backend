@@ -36,6 +36,9 @@ class Vendor(models.Model):
     bank_ifsc_code      = models.CharField(max_length=11,  blank=True, null=True)
     bank_name           = models.CharField(max_length=100, blank=True, null=True)
     bank_changed_at     = models.DateTimeField(null=True, blank=True)   # Phase 9: payout-change warning
+    # Billing model (13 Dec 2026): 'A' = UNIVERIN margin on top, 'B' = 10% commission.
+    # Changed only through an approved agreement; orders keep the model they were placed with.
+    pricing_model       = models.CharField(max_length=1, default='B', choices=(('A', 'Model A: UNIVERIN margin'), ('B', 'Model B: commission')))
     user                    = models.OneToOneField(User, on_delete=models.CASCADE, related_name='vendor')
     shop_name               = models.CharField(max_length=200)
     category                = models.CharField(max_length=20, choices=CATEGORY_CHOICES)

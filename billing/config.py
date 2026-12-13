@@ -47,6 +47,11 @@ def rules_from_config(config):
         delivery_value_method=config.delivery_value_method,
         tds_rate=config.tds_rate,
         version=config.version,
+        margin_rate=config.margin_rate,
+        allocation_rate=config.allocation_rate,
+        modela_food_gst_on=config.modela_food_gst_on,
+        modela_margin_gst_rate=config.modela_margin_gst_rate,
+        modela_delivery_value_method=config.modela_delivery_value_method,
     )
     if bands:
         kwargs['delivery_bands'] = bands

@@ -46,6 +46,13 @@ class PricingConfig(models.Model):
     delivery_value_method = models.CharField(max_length=30, choices=DELIVERY_VALUE_CHOICES,
                                              default='fee_plus_contribution')
     tds_rate = _rate('0')
+    # Model A (founder's brief, 13 Dec 2026). Tax settings wait for the CA.
+    margin_rate = _rate('25')
+    allocation_rate = _rate('10')
+    modela_food_gst_on = models.CharField(max_length=10, default='buyer',
+                                          choices=(('buyer', 'Price the buyer pays'), ('seller', 'Seller price')))
+    modela_margin_gst_rate = _rate('0')
+    modela_delivery_value_method = models.CharField(max_length=30, choices=DELIVERY_VALUE_CHOICES, default='fee_only')
 
     created_at = models.DateTimeField(auto_now_add=True)
 
@@ -100,6 +107,13 @@ class OrderPricingBreakdown(models.Model):
     univerin_revenue = _money()
     gst_liability = _money()
     free_delivery = models.BooleanField(default=False)
+    # Model A / Model B (13 Dec 2026). Model B orders keep zero in the Model A columns.
+    pricing_model = models.CharField(max_length=1, default='B')
+    seller_food_value = _money(default=Decimal('0'))
+    univerin_margin = _money(default=Decimal('0'))
+    delivery_allocation = _money(default=Decimal('0'))
+    remaining_margin = _money(default=Decimal('0'))
+    margin_gst = _money(default=Decimal('0'))
     detail = models.JSONField(default=dict)
 
     created_at = models.DateTimeField(auto_now_add=True)

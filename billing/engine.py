@@ -16,12 +16,18 @@ Rules come from the founder's billing document (Dec 2026):
 
 Tax points marked "CA" in PricingRules are settings, not decisions: they stay
 configurable until the CA approves them.
+
+Model A (founder's brief, 13 Dec 2026): the restaurant is paid its own price in
+full; UNIVERIN adds a margin (25%) to the buyer price. Out of the margin, a
+delivery allocation (10% of the seller price) is funded by UNIVERIN, and the
+rest (15%) is UNIVERIN's remaining gross margin. No commission, no restaurant
+contribution. Model B is the commission model above and is unchanged.
 """
 from dataclasses import dataclass, field, asdict
 from decimal import Decimal, ROUND_HALF_UP
 from typing import List, Optional, Tuple
 
-ENGINE_VERSION = '1'
+ENGINE_VERSION = '2'
 PAISE = Decimal('0.01')
 ZERO = Decimal('0.00')
 HUNDRED = Decimal('100')
@@ -29,6 +35,10 @@ HUNDRED = Decimal('100')
 # How the delivery service's taxable value is worked out (CA to confirm).
 DELIVERY_VALUE_FEE_PLUS_CONTRIBUTION = 'fee_plus_contribution'
 DELIVERY_VALUE_FEE_ONLY = 'fee_only'
+
+MODEL_A, MODEL_B = 'A', 'B'
+# Model A: is the 5% food GST worked out on what the buyer pays or on the seller price? (CA)
+FOOD_GST_ON_BUYER_PRICE, FOOD_GST_ON_SELLER_PRICE = 'buyer', 'seller'
 
 
 class NotServiceable(ValueError):
@@ -62,6 +72,26 @@ class PricingRules:
         (Decimal('6.00'), Decimal('40.00')),
     )
     version: str = 'default'
+    # Model A settings (all configurable; tax ones wait for the CA).
+    pricing_model: str = MODEL_B
+    margin_rate: Decimal = Decimal('25')
+    allocation_rate: Decimal = Decimal('10')
+    modela_food_gst_on: str = FOOD_GST_ON_BUYER_PRICE      # CA
+    modela_margin_gst_rate: Decimal = Decimal('0')         # CA: GST inside UNIVERIN's margin, if any
+    modela_delivery_value_method: str = DELIVERY_VALUE_FEE_ONLY  # CA
+
+
+def buyer_unit_price(seller_price, rules: 'PricingRules') -> Decimal:
+    """The price a buyer sees for one unit: the seller price, plus the margin in Model A."""
+    price = money(seller_price)
+    if rules.pricing_model == MODEL_A:
+        return money(price * (HUNDRED + Decimal(rules.margin_rate)) / HUNDRED)
+    return price
+
+
+def check_model_a(rules: 'PricingRules'):
+    if not 0 <= Decimal(rules.allocation_rate) <= Decimal(rules.margin_rate):
+        raise ValueError('The delivery allocation cannot be more than the UNIVERIN margin.')
 
 
 @dataclass(frozen=True)
@@ -102,6 +132,12 @@ class Breakdown:
     univerin_revenue: Decimal
     gst_liability: Decimal
     rules_version: str
+    pricing_model: str = MODEL_B
+    seller_food_value: Decimal = ZERO      # what the restaurant priced the food at
+    univerin_margin: Decimal = ZERO        # Model A: buyer price - seller price
+    delivery_allocation: Decimal = ZERO    # Model A: part of the margin that pays delivery
+    remaining_margin: Decimal = ZERO       # Model A: margin - allocation (gross, not profit)
+    margin_gst: Decimal = ZERO             # Model A: GST inside the margin (CA; 0 until approved)
     engine_version: str = ENGINE_VERSION
     notes: List[str] = field(default_factory=list)
 
@@ -126,9 +162,13 @@ def delivery_band(distance_km, rules: PricingRules) -> Tuple[Decimal, Decimal]:
 
 def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] = None,
               discounts: Optional[Discounts] = None) -> Breakdown:
-    """Work out every rupee of one order."""
+    """Work out every rupee of one order. Item prices are the restaurant's own prices."""
     rules = rules or PricingRules()
     discounts = discounts or Discounts()
+    if rules.pricing_model == MODEL_A:
+        return _calculate_model_a(items, distance_km, rules, discounts)
+    if rules.pricing_model != MODEL_B:
+        raise ValueError('Unknown pricing model.')
     if not items:
         raise ValueError('An order needs at least one item.')
 
@@ -208,5 +248,99 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
         univerin_revenue=univerin_revenue,
         gst_liability=gst_liability,
         rules_version=rules.version,
+        pricing_model=MODEL_B,
+        seller_food_value=food_value,
+        notes=notes,
+    )
+
+
+def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
+    check_model_a(rules)
+    if not items:
+        raise ValueError('An order needs at least one item.')
+    seller_value, buyer_value = ZERO, ZERO
+    for item in items:
+        if item.quantity <= 0 or Decimal(str(item.unit_price)) < 0:
+            raise ValueError('Invalid item price or quantity.')
+        seller_value += money(item.unit_price) * item.quantity
+        buyer_value += buyer_unit_price(item.unit_price, rules) * item.quantity
+    seller_value, buyer_value = money(seller_value), money(buyer_value)
+
+    restaurant_discount = money(discounts.restaurant_funded)
+    univerin_discount = money(discounts.univerin_funded)
+    if restaurant_discount < 0 or univerin_discount < 0:
+        raise ValueError('Discounts cannot be negative.')
+    # The restaurant bears its own discount in full and UNIVERIN keeps its margin.
+    if restaurant_discount > seller_value:
+        raise ValueError('A restaurant discount cannot be more than the restaurant price.')
+    if restaurant_discount + univerin_discount > buyer_value:
+        raise ValueError('Discounts cannot exceed the food value.')
+
+    margin = buyer_value - seller_value
+    allocation = pct(seller_value, rules.allocation_rate)
+    if allocation > margin:
+        allocation = margin
+    margin_gst = pct(margin, rules.modela_margin_gst_rate) if rules.modela_margin_gst_rate else ZERO
+    remaining = margin - allocation
+
+    food_taxable = buyer_value - restaurant_discount          # what the buyer pays for food
+    gst_base = food_taxable if rules.modela_food_gst_on == FOOD_GST_ON_BUYER_PRICE else seller_value - restaurant_discount
+    restaurant_gst = pct(gst_base, rules.restaurant_gst_rate)
+
+    band_limit, band_fee = delivery_band(distance_km, rules)
+    free_delivery = buyer_value >= rules.mov                    # MOV on the price the buyer sees
+    customer_delivery_fee = ZERO if free_delivery else band_fee
+    if rules.modela_delivery_value_method == DELIVERY_VALUE_FEE_ONLY:
+        delivery_taxable = customer_delivery_fee
+    else:
+        delivery_taxable = customer_delivery_fee + allocation
+    delivery_gst = pct(delivery_taxable, rules.delivery_gst_rate)
+
+    platform_fee = money(rules.platform_fee)
+    platform_gst = pct(platform_fee, rules.platform_gst_rate)
+    customer_total = (food_taxable + restaurant_gst + customer_delivery_fee
+                      + delivery_gst + platform_fee + platform_gst - univerin_discount)
+
+    partner_compensation = allocation + customer_delivery_fee
+    restaurant_tds = pct(seller_value - restaurant_discount, rules.tds_rate)
+    restaurant_settlement = seller_value - restaurant_discount - restaurant_tds   # no commission, no delivery deduction
+    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount
+    gst_liability = restaurant_gst + delivery_gst + platform_gst + margin_gst
+
+    notes = ['Model A: restaurant is paid its own price; the delivery allocation is funded by UNIVERIN from its margin.']
+    if free_delivery:
+        notes.append('Free delivery for the customer; the UNIVERIN delivery allocation still pays the partner.')
+
+    return Breakdown(
+        food_value=buyer_value,
+        restaurant_discount=restaurant_discount,
+        univerin_discount=univerin_discount,
+        food_taxable_value=food_taxable,
+        restaurant_gst=restaurant_gst,
+        commission=ZERO,
+        commission_gst=ZERO,
+        delivery_contribution=ZERO,
+        distance_km=Decimal(str(distance_km)),
+        distance_band_limit_km=band_limit,
+        band_delivery_fee=band_fee,
+        free_delivery=free_delivery,
+        customer_delivery_fee=customer_delivery_fee,
+        delivery_taxable_value=delivery_taxable,
+        delivery_gst=delivery_gst,
+        platform_fee=platform_fee,
+        platform_gst=platform_gst,
+        customer_total=customer_total,
+        partner_compensation=partner_compensation,
+        restaurant_tds=restaurant_tds,
+        restaurant_settlement=restaurant_settlement,
+        univerin_revenue=univerin_revenue,
+        gst_liability=gst_liability,
+        rules_version=rules.version,
+        pricing_model=MODEL_A,
+        seller_food_value=seller_value,
+        univerin_margin=margin,
+        delivery_allocation=allocation,
+        remaining_margin=remaining,
+        margin_gst=margin_gst,
         notes=notes,
     )

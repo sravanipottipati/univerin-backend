@@ -26,8 +26,10 @@ from .models import AdminSetting, CommercialRule, Region, Town
 from .views import AdminView
 
 SELF_APPROVAL_KEY = 'commercial-self-approval'
-LIMITS = {'commission_rate': (0, 50), 'contribution_rate': (0, 50), 'platform_fee': (0, 100), 'mov': (0, 5000)}
-PERCENT = {'commission_rate', 'contribution_rate'}
+# Founder's brief (13 Dec 2026): percentages are allowed from 0% to 30%, inclusive.
+LIMITS = {'commission_rate': (0, 30), 'contribution_rate': (0, 30), 'margin_rate': (0, 30), 'allocation_rate': (0, 30),
+          'platform_fee': (0, 100), 'mov': (0, 5000)}
+PERCENT = {'commission_rate', 'contribution_rate', 'margin_rate', 'allocation_rate'}
 
 
 def num(v):
@@ -149,6 +151,15 @@ class RulesView(AdminView):
         if not lo <= value <= hi:
             unit = '%' if rule_type in PERCENT else '₹'
             return Response({'error': f'Value must be between {lo} and {hi} {unit}.'}, status=400)
+        if rule_type == 'allocation_rate' and not me.is_super_admin:
+            return Response({'error': 'Only the Super Admin can change the Model A delivery allocation.'}, status=403)
+        if rule_type in ('margin_rate', 'allocation_rate'):
+            from billing.config import active_config, rules_from_config
+            base = rules_from_config(active_config())
+            margin = value if rule_type == 'margin_rate' else base.margin_rate
+            allocation = value if rule_type == 'allocation_rate' else base.allocation_rate
+            if allocation > margin:
+                return Response({'error': f'The delivery allocation ({num(allocation)}%) cannot be more than the UNIVERIN margin ({num(margin)}%).'}, status=400)
         try:
             starts = parse_when(d.get('starts_on')) or timezone.now()
             ends = parse_when(d.get('ends_on'), end=True)

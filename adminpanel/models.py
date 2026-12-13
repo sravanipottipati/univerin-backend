@@ -300,6 +300,8 @@ class CommercialRule(models.Model):
         ('contribution_rate', 'Restaurant delivery contribution (% of food value before GST)'),
         ('platform_fee', 'Platform fee (₹ per order, before GST)'),
         ('mov', 'Free-delivery minimum order value (₹, food before GST)'),
+        ('margin_rate', 'Model A: UNIVERIN margin (% added to the seller price)'),
+        ('allocation_rate', 'Model A: delivery allocation (% of seller price, from the margin)'),
     )
     LEVELS = (('restaurant', 'Restaurant agreement'), ('town', 'Town'), ('region', 'Region'), ('global', 'Global default'))
     STATUSES = (('draft', 'Draft'), ('pending', 'Pending approval'), ('approved', 'Approved'),

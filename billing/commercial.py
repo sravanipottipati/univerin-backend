@@ -11,7 +11,7 @@ from django.db.models import Q
 from django.utils import timezone
 
 LEVEL_ORDER = ('restaurant', 'town', 'region', 'global')
-FIELDS = ('commission_rate', 'contribution_rate', 'platform_fee', 'mov')
+FIELDS = ('commission_rate', 'contribution_rate', 'platform_fee', 'mov', 'margin_rate', 'allocation_rate')
 
 
 def live_rules(at=None, extra=None, exclude_id=None):
@@ -58,4 +58,7 @@ def apply_rules(base, vendor, rules=None, towns=None, at=None):
             changes[field] = Decimal(rule.value)
             applied.append({'rule_id': rule.id, 'type': field, 'level': rule.level,
                             'version': rule.version, 'value': str(rule.value)})
-    return (replace(base, **changes) if changes else base), applied
+    out = replace(base, **changes) if changes else base
+    if out.allocation_rate > out.margin_rate:        # never let the allocation exceed the margin
+        out = replace(out, allocation_rate=out.margin_rate)
+    return out, applied

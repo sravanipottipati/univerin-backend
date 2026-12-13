@@ -13,7 +13,7 @@ from decimal import Decimal
 from vendors.serializers import calculate_distance
 
 from .config import active_config, rules_from_config
-from .engine import LineItem, PAISE, calculate, money
+from .engine import LineItem, PAISE, buyer_unit_price, calculate, money
 
 
 def trusted_distance_km(vendor, latitude, longitude) -> Decimal:
@@ -41,6 +41,9 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
     # Admin commercial rules for this restaurant (restaurant > town > region > global).
     from .commercial import apply_rules
     rules, applied_rules = apply_rules(rules_from_config(config), vendor)
+    # The restaurant's billing model (Model A margin or Model B commission).
+    from dataclasses import replace as _replace
+    rules = _replace(rules, pricing_model=getattr(vendor, 'pricing_model', None) or 'B')
 
     # Reuse the existing product, variant, stock and customisation checks.
     _, validated = calculate_product_subtotal(vendor, items)
@@ -52,10 +55,11 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
         lines.append(LineItem(unit, item['quantity']))
         order_items.append(dict(
             item,
-            price=unit,
+            price=buyer_unit_price(unit, rules),     # what the buyer pays (Model A adds the margin)
+            seller_price=unit,
             gst_rate=rules.restaurant_gst_rate,
             pricing_mode='exclusive',
-            line_total=money(unit * item['quantity']),
+            line_total=money(buyer_unit_price(unit, rules) * item['quantity']),
         ))
 
     distance = trusted_distance_km(vendor, latitude, longitude)
