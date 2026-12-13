@@ -1,3 +1,4 @@
+from datetime import timedelta
 import secrets
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -15,6 +16,21 @@ from django.db.models import Sum
 
 def _is_dp(request):
     return request.user.user_type == 'delivery_partner'
+
+
+def partner_pay(order):
+    """Pay shown to the partner before and during a delivery (saved pay once delivered)."""
+    from decimal import Decimal
+    from billing.incentives import base_pay, incentives_for
+    saved = getattr(order, 'partner_earning', None) if hasattr(order, 'partner_earning') else None
+    try:
+        if saved is not None:
+            return {'pay_base': str(saved.base_pay), 'pay_bonus': str(saved.incentive), 'pay_total': str(saved.total)}
+    except Exception:
+        pass
+    base = Decimal(base_pay(order)).quantize(Decimal('0.01'))
+    bonus = sum((Decimal(b['amount']) for b in incentives_for((order.vendor.town or '').strip())), Decimal('0'))
+    return {'pay_base': str(base), 'pay_bonus': str(bonus), 'pay_total': str(base + bonus)}
 
 
 class DPAvailableOrdersView(APIView):
@@ -78,6 +94,8 @@ class DPAvailableOrdersView(APIView):
             ],
             'total_amount': str(offer.order.total_amount),
             'delivery_fee': str(offer.order.delivery_fee),
+            # What the partner earns (fee + 10% share/allocation + bonuses running now), 13 Dec 2026.
+            **partner_pay(offer.order),
             'payment_mode': offer.order.payment_mode,
             'created_at': offer.order.created_at.isoformat(),
         } for offer in offers]
@@ -516,6 +534,7 @@ class DPMyActiveOrderView(APIView):
             'dp_status': order.dp_status,
             'total_amount': str(order.total_amount),
             'delivery_fee': str(order.delivery_fee),
+            **partner_pay(order),
             'payment_mode': order.payment_mode,
         }, status=http_status.HTTP_200_OK)
 class DPEarningsView(APIView):
@@ -546,6 +565,12 @@ class DPEarningsView(APIView):
         today_total, today_incentive = totals(
             delivered_orders.filter(updated_at__date=today), mine.filter(delivered_at__date=today))
         all_time_total, all_time_incentive = totals(delivered_orders, mine)
+        week_start = today - timedelta(days=6)
+        week_total, week_incentive = totals(
+            delivered_orders.filter(updated_at__date__gte=week_start), mine.filter(delivered_at__date__gte=week_start))
+        recent = [{'order_number': e.order.order_number, 'shop': e.order.vendor.shop_name,
+                   'at': e.delivered_at.isoformat(), 'pay': str(e.base_pay), 'bonus': str(e.incentive), 'total': str(e.total)}
+                  for e in mine.select_related('order__vendor').order_by('-delivered_at')[:15]]
 
         return Response({
             'today_earnings': str(today_total),
@@ -554,6 +579,10 @@ class DPEarningsView(APIView):
             'all_time_earnings': str(all_time_total),
             'all_time_deliveries': delivered_orders.count(),
             'all_time_incentives': str(all_time_incentive),
+            'week_earnings': str(week_total),
+            'week_deliveries': delivered_orders.filter(updated_at__date__gte=week_start).count(),
+            'week_incentives': str(week_incentive),
+            'recent': recent,
             'rating': {k: v for k, v in __import__('delivery_partner.ratings', fromlist=['summary']).summary(request.user.id).items()
                        if k in ('average', 'count', 'top_tags')},
         }, status=http_status.HTTP_200_OK)
