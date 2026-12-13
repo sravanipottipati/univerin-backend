@@ -66,6 +66,14 @@ class Command(BaseCommand):
                     except Exception as exc:
                         self.stderr.write(f"Error sending reminders: {exc}")
 
+                    # Yesterday's settlement drafts, once a day after 6 AM (T+1).
+                    try:
+                        from adminpanel.settlements import run_daily
+                        for made in run_daily():
+                            self.stdout.write(f"Automatic settlement created: {made.kind} {made.period_from}")
+                    except Exception as exc:
+                        self.stderr.write(f"Error creating automatic settlements: {exc}")
+
                 # Partners whose app went silent for 30 min are set offline (addendum B).
                 if time.monotonic() - last_silent_check >= SILENT_EVERY:
                     last_silent_check = time.monotonic()

@@ -65,15 +65,20 @@ def order_money(o):
     """Per-order figures, from the saved breakdown when there is one."""
     b = getattr(o, 'pricing_breakdown', None)
     if b is not None:
+        model_a = getattr(b, 'pricing_model', 'B') == 'A'
         return {'gmv': b.customer_total, 'food': b.food_taxable_value, 'commission': b.commission,
                 'platform_fee': b.platform_fee, 'gst': b.gst_liability, 'delivery_fees': b.customer_delivery_fee,
-                'restaurant_payable': b.restaurant_settlement, 'partner': b.partner_compensation}
+                'restaurant_payable': b.restaurant_settlement, 'partner': b.partner_compensation,
+                # Model A: UNIVERIN's remaining gross margin (not commission) and its delivery allocation.
+                'margin': (b.remaining_margin - b.margin_gst) if model_a else D0,
+                'allocation': b.delivery_allocation if model_a else D0,
+                'model': 'A' if model_a else 'B'}
     commission = o.commission_amount or D0
     return {'gmv': o.total_amount, 'food': o.subtotal or D0, 'commission': commission, 'platform_fee': o.platform_fee or D0,
             'gst': (o.gst_on_platform or D0) + (o.gst_on_delivery or D0) + commission * GST18,
             'delivery_fees': o.delivery_fee or D0,
             'restaurant_payable': (o.subtotal or D0) - commission - commission * GST18 - (o.tcs_amount or D0),
-            'partner': None}
+            'partner': None, 'margin': D0, 'allocation': D0, 'model': 'B'}
 
 
 class ReportView(AdminView):
@@ -241,7 +246,7 @@ class ReportView(AdminView):
             n += 1
             t = by_town[(o.vendor.town or '').strip().title()]
             t['orders'] += 1
-            for k in ('gmv', 'commission', 'platform_fee', 'gst', 'delivery_fees', 'restaurant_payable'):
+            for k in ('gmv', 'commission', 'margin', 'allocation', 'platform_fee', 'gst', 'delivery_fees', 'restaurant_payable'):
                 tot[k] += m[k]
                 t[k] += m[k]
         paid = RefundDecision.objects.filter(stage='paid', paid_at__range=(start, end)).select_related('refund__order__vendor')
@@ -250,15 +255,16 @@ class ReportView(AdminView):
             paid = paid.filter(town_q('refund__order__vendor__town', towns))
             auto = auto.filter(town_q('order__vendor__town', towns))
         refunds = sum((d.amount for d in paid), D0) + sum((Decimal(r.amount_paise or 0) / 100 for r in auto), D0)
-        revenue = tot['commission'] + tot['platform_fee']
+        revenue = tot['commission'] + tot['margin'] + tot['platform_fee']
         table = [{'Town': name, 'Orders': int(v['orders']), 'GMV (₹)': money(v['gmv']),
-                  'UNIVERIN revenue (₹)': money(v['commission'] + v['platform_fee']),
-                  'Revenue % of GMV': pct(float(v['commission'] + v['platform_fee']), float(v['gmv'])),
+                  'UNIVERIN revenue (₹)': money(v['commission'] + v['margin'] + v['platform_fee']),
+                  'Revenue % of GMV': pct(float(v['commission'] + v['margin'] + v['platform_fee']), float(v['gmv'])),
                   'Restaurant payable (₹)': money(v['restaurant_payable']), 'GST collected (₹)': money(v['gst'])}
                  for name, v in sorted(by_town.items(), key=lambda kv: -kv[1]['gmv'])]
         return {'summary': {
             'orders': n, 'gmv': money(tot['gmv']),
             'univerin_revenue': money(revenue), 'commission': money(tot['commission']), 'platform_fees': money(tot['platform_fee']),
+            'model_a_margin': money(tot['margin']), 'model_a_delivery_allocation': money(tot['allocation']),
             'gst_collected': money(tot['gst']), 'restaurant_payable': money(tot['restaurant_payable']),
             'delivery_fees_collected': money(tot['delivery_fees']), 'refunds_paid': money(refunds),
             'revenue_after_refunds': money(revenue - refunds),

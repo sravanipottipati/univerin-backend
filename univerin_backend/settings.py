@@ -297,6 +297,10 @@ RAZORPAY_AUTO_REFUNDS_ENABLED = (
     os.environ.get("RAZORPAY_AUTO_REFUNDS_ENABLED", "False") == "True"
 )
 
+# Automatic daily (T+1) settlement drafts, founder's brief 13 Dec 2026 — off until approved.
+AUTO_SETTLEMENTS_ENABLED = os.environ.get("AUTO_SETTLEMENTS_ENABLED", "False") == "True"
+
+
 # Crash reporting: active only when SENTRY_DSN is set in Railway.
 # A Sentry problem must never stop the server from starting.
 SENTRY_DSN = os.environ.get('SENTRY_DSN', '')

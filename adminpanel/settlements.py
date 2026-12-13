@@ -43,13 +43,20 @@ def delivered_between(d0, d1, towns):
 
 def build_restaurant_lines(orders):
     per = defaultdict(lambda: {'orders': [], 'food': D0, 'commission': D0, 'commission_gst': D0,
-                               'contribution': D0, 'tds': D0, 'payable': D0})
+                               'contribution': D0, 'tds': D0, 'payable': D0, 'model_a_orders': 0})
     for o in orders.select_related('vendor', 'pricing_breakdown'):
         m = order_money(o)
         b = getattr(o, 'pricing_breakdown', None)
         p = per[o.vendor_id]
         p['vendor'] = o.vendor
         p['orders'].append(o)
+        if m.get('model') == 'A':
+            # Model A: the restaurant is paid its own price; nothing is deducted for delivery.
+            p['food'] += b.seller_food_value - b.restaurant_discount
+            p['tds'] += b.restaurant_tds
+            p['model_a_orders'] += 1
+            p['payable'] += m['restaurant_payable']
+            continue
         p['food'] += m['food']
         p['commission'] += m['commission']
         if b is not None:
@@ -65,7 +72,8 @@ def build_restaurant_lines(orders):
         v = p['vendor']
         lines.append(dict(vendor=v, payee_name=v.shop_name, town=v.town or '', orders=p['orders'],
                           gross=p['food'], amount=p['payable'], deductions=p['food'] - p['payable'],
-                          detail={k: money(p[k]) for k in ('commission', 'commission_gst', 'contribution', 'tds')},
+                          detail={**{k: money(p[k]) for k in ('commission', 'commission_gst', 'contribution', 'tds')},
+                                  **({'model_a_orders': p['model_a_orders']} if p['model_a_orders'] else {})},
                           bank={'name': v.bank_account_name or '', 'account': v.bank_account_number or '',
                                 'ifsc': v.bank_ifsc_code or '', 'bank': v.bank_name or '',
                                 **({'warning': 'Bank details changed in the last 48 hours: confirm with the restaurant before paying.'}
@@ -142,6 +150,101 @@ def settlement_json(s, me, with_lines=False):
     return out
 
 
+AUTO_BY = 'Automatic (daily)'
+AUTO_KEY = 'settlements-auto-last-run'
+
+
+def hold_reason(ln):
+    """Why an automatic line must wait for a person (missing or just-changed payout details)."""
+    if ln['amount'] <= 0:
+        return ''
+    bank = ln.get('bank') or {}
+    if ln.get('vendor') is not None and not (bank.get('account') and bank.get('ifsc')):
+        return 'No bank details: ask the restaurant to add them in the app.'
+    if ln.get('partner') is not None and not bank.get('method'):
+        return 'No payout details: ask the partner to add UPI or bank in the app.'
+    if bank.get('warning'):
+        return bank['warning']
+    return ''
+
+
+def create_settlement(kind, d0, d1, towns, created_by, note='', auto=False):
+    """Create a draft settlement for delivered orders not yet settled. None when there is nothing to settle."""
+    orders = delivered_between(d0, d1, towns).exclude(settlement_links__kind=kind)
+    lines = build_restaurant_lines(orders) if kind == Settlement.KIND_RESTAURANT else build_partner_lines(orders)
+    if not lines:
+        return None
+    with transaction.atomic():
+        s = Settlement.objects.create(kind=kind, period_from=d0, period_to=d1, towns=list(towns or []),
+                                      note=note[:500], created_by=created_by)
+        for ln in lines:
+            reason = hold_reason(ln) if auto else ''
+            obj = SettlementLine.objects.create(
+                settlement=s, vendor=ln.get('vendor'), partner=ln.get('partner'), payee_name=ln['payee_name'],
+                town=ln['town'], orders=len(ln['orders']), gross=ln['gross'], deductions=ln['deductions'],
+                amount=ln['amount'], detail=ln['detail'], bank=ln['bank'],
+                status='on_hold' if reason else 'pending', hold_reason=reason)
+            SettlementOrder.objects.bulk_create([SettlementOrder(line=obj, order=o, kind=kind) for o in ln['orders']])
+    return s
+
+
+def run_daily(now=None):
+    """T+1: after 6 AM (India time), make yesterday's restaurant and partner settlements as drafts.
+
+    Switched on by AUTO_SETTLEMENTS_ENABLED. Runs once a day (a run that exists is never repeated).
+    Admins still approve before anything is paid. Returns the settlements made.
+    """
+    from django.conf import settings
+    if not getattr(settings, 'AUTO_SETTLEMENTS_ENABLED', False):
+        return []
+    now = timezone.localtime(now or timezone.now())
+    if now.hour < 6:
+        return []
+    day = now.date() - timedelta(days=1)
+    from .models import AdminSetting
+    last = AdminSetting.objects.filter(key=AUTO_KEY).first()
+    if last and last.value.get('day') == str(day):
+        return []                                   # already done for yesterday
+    made = []
+    for kind in (Settlement.KIND_RESTAURANT, Settlement.KIND_PARTNER):
+        if Settlement.objects.filter(kind=kind, period_from=day, period_to=day, created_by=AUTO_BY).exclude(status='cancelled').exists():
+            continue
+        try:
+            s = create_settlement(kind, day, day, None, AUTO_BY, auto=True,
+                                  note='Made automatically for yesterday\'s delivered orders. Check and approve.')
+        except IntegrityError:
+            continue
+        if s is not None:
+            made.append(s)
+    AdminSetting.objects.update_or_create(key=AUTO_KEY, defaults={'value': {'day': str(day), 'at': now.isoformat(),
+                                                                            'made': [s.id for s in made]}})
+    for s in made:
+        from .models import AuditLog
+        AuditLog.objects.create(actor=None, actor_email='', actor_role='system', action='settlement_created',
+                                entity='settlement', entity_id=str(s.id),
+                                after={'kind': s.kind, 'from': str(s.period_from), 'to': str(s.period_to),
+                                       'payees': s.lines.count(), 'automatic': True})
+    return made
+
+
+BANK_FILE_COLUMNS = ('Beneficiary name', 'Account number', 'IFSC', 'UPI ID', 'Amount', 'Narration', 'Payee type', 'Town', 'Line ID')
+
+
+def bank_file_rows(s):
+    """Approved, pending, positive lines in a simple bulk-payment layout (one row per payee)."""
+    rows = []
+    for l in s.lines.all():
+        if l.status != 'pending' or l.amount <= 0:
+            continue
+        b = l.bank or {}
+        rows.append({'Beneficiary name': (b.get('name') or l.payee_name)[:60], 'Account number': b.get('account', ''),
+                     'IFSC': b.get('ifsc', ''), 'UPI ID': b.get('upi', ''), 'Amount': money(l.amount),
+                     'Narration': f'UNIVERIN {s.period_from:%d%b} {"REST" if s.kind == "restaurant" else "RIDER"}'.upper(),
+                     'Payee type': 'Restaurant' if s.kind == 'restaurant' else 'Delivery partner',
+                     'Town': l.town, 'Line ID': l.id})
+    return rows
+
+
 def visible(me):
     qs = Settlement.objects.prefetch_related('lines')
     towns = allowed_towns(me)
@@ -181,25 +284,14 @@ class SettlementsView(AdminView):
         if d1 >= timezone.localdate():
             return Response({'error': 'The period must end before today, so all its orders are finished.'}, status=400)
         towns = allowed_towns(me)
-        orders = delivered_between(d0, d1, towns).exclude(settlement_links__kind=kind)
-        lines = build_restaurant_lines(orders) if kind == Settlement.KIND_RESTAURANT else build_partner_lines(orders)
-        if not lines:
-            return Response({'error': 'No delivered orders waiting to be settled in this period.'}, status=400)
         try:
-            with transaction.atomic():
-                s = Settlement.objects.create(kind=kind, period_from=d0, period_to=d1, towns=list(towns or []),
-                                              note=(request.data.get('note') or '')[:500],
-                                              created_by=me.full_name or me.email)
-                for ln in lines:
-                    obj = SettlementLine.objects.create(
-                        settlement=s, vendor=ln.get('vendor'), partner=ln.get('partner'), payee_name=ln['payee_name'],
-                        town=ln['town'], orders=len(ln['orders']), gross=ln['gross'], deductions=ln['deductions'],
-                        amount=ln['amount'], detail=ln['detail'], bank=ln['bank'])
-                    SettlementOrder.objects.bulk_create([SettlementOrder(line=obj, order=o, kind=kind) for o in ln['orders']])
-                audit(request, 'settlement_created', entity='settlement', entity_id=s.id,
-                      after={'kind': kind, 'from': str(d0), 'to': str(d1), 'payees': len(lines)})
+            s = create_settlement(kind, d0, d1, towns, me.full_name or me.email, note=request.data.get('note') or '')
         except IntegrityError:
             return Response({'error': 'Some of these orders were just added to another settlement. Please try again.'}, status=409)
+        if s is None:
+            return Response({'error': 'No delivered orders waiting to be settled in this period.'}, status=400)
+        audit(request, 'settlement_created', entity='settlement', entity_id=s.id,
+              after={'kind': kind, 'from': str(d0), 'to': str(d1), 'payees': s.lines.count()})
         s = Settlement.objects.prefetch_related('lines').get(id=s.id)
         return Response({'ok': True, 'settlement': settlement_json(s, me, with_lines=True)})
 
@@ -221,6 +313,17 @@ class SettlementDetailView(AdminView):
         s = get_visible(request.user, settlement_id)
         if not s:
             return Response({'error': 'Not found'}, status=404)
+        if request.query_params.get('download') == 'bank':
+            if s.status != 'approved':
+                return Response({'error': 'Approve the settlement before downloading the bank file.'}, status=400)
+            if not request.user.can('finance.manage'):
+                return Response({'error': 'Your role cannot download payment files.'}, status=403)
+            rows = bank_file_rows(s)
+            if not rows:
+                return Response({'error': 'Nothing left to pay in this settlement.'}, status=400)
+            audit(request, 'settlement_bank_file', entity='settlement', entity_id=s.id,
+                  after={'rows': len(rows), 'total': money(sum((Decimal(r['Amount']) for r in rows), D0))})
+            return csv_response(f'univerin-bank-payments-{s.kind}-{s.period_from}-to-{s.period_to}.csv', rows)
         if request.query_params.get('download') == 'csv':
             if not request.user.can('reports.export'):
                 return Response({'error': 'Your role cannot download reports.'}, status=403)
