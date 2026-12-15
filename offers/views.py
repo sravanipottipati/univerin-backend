@@ -9,7 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import CouponClaim, CouponRedemption, RestaurantCoupon
+from .models import LIFETIME_YEAR, CouponClaim, CouponRedemption, RestaurantCoupon
 from .service import (QR_PREFIX, CouponError, check, claim, find_claim, in_time_window, is_live, money, parse_amount,
                       policy, redeem, remaining, reverse)
 
@@ -22,7 +22,7 @@ def coupon_json(c, stats=False):
            'description': c.description, 'terms': c.terms, 'discount_type': c.discount_type,
            'discount_value': str(money(c.discount_value)), 'min_bill': str(money(c.min_bill)),
            'max_discount': c.max_discount and str(money(c.max_discount)), 'channel': c.channel,
-           'starts_at': c.starts_at.isoformat(), 'ends_at': c.ends_at.isoformat(), 'days': c.days,
+           'starts_at': c.starts_at.isoformat(), 'ends_at': c.ends_at.isoformat(), 'lifetime': c.lifetime, 'days': c.days,
            'days_label': ', '.join(DAY_NAMES[d] for d in c.days) if c.days else 'Every day',
            'start_time': c.start_time and c.start_time.strftime('%H:%M'), 'end_time': c.end_time and c.end_time.strftime('%H:%M'),
            'total_quantity': c.total_quantity, 'per_customer_limit': c.per_customer_limit, 'first_time_only': c.first_time_only,
@@ -104,11 +104,12 @@ def read_coupon(data, c=None):
             d = timezone.make_aware(d, tz)
         return d
     f['starts_at'] = when(data.get('starts_at')) or timezone.now()
-    f['ends_at'] = when(data.get('ends_at'), end=True)
+    lifetime = data.get('lifetime') in (True, 'true', 'True', 1, '1')
+    f['ends_at'] = when(f'{LIFETIME_YEAR}-06-30' if lifetime else data.get('ends_at'), end=True)
     if not f['ends_at'] or f['ends_at'] <= f['starts_at']:
         raise CouponError('Choose an end date after the start date.')
-    if f['ends_at'] - f['starts_at'] > timedelta(days=366):
-        raise CouponError('An offer can run for at most one year.')
+    if not lifetime and f['ends_at'] - f['starts_at'] > timedelta(days=366):
+        raise CouponError('An offer can run for at most one year. Choose Lifetime for no end date.')
     days = data.get('days') or []
     if not isinstance(days, list) or any(not isinstance(d, int) or not 0 <= d <= 6 for d in days):
         raise CouponError('Days must be Monday to Sunday.')

@@ -46,6 +46,16 @@ class CouponFlowTests(TestCase):
         h = {'HTTP_X_ADMIN_CSRF': boss.get(API + 'auth/me/').data['csrf']}
         return boss, h
 
+    def test_lifetime_offer(self):
+        r = self.seller.patch(f'/api/offers/seller/coupons/{self.cid}/', {'lifetime': True}, format='json')
+        self.assertEqual((r.status_code, r.data['coupon']['lifetime']), (200, True), r.data)
+        # Editing something else keeps it lifetime; picking a date ends it.
+        r = self.seller.patch(f'/api/offers/seller/coupons/{self.cid}/', {'terms': 'x'}, format='json')
+        self.assertTrue(r.data['coupon']['lifetime'])
+        day = (timezone.localdate() + timedelta(days=5)).isoformat()
+        r = self.seller.patch(f'/api/offers/seller/coupons/{self.cid}/', {'lifetime': False, 'ends_at': day}, format='json')
+        self.assertFalse(r.data['coupon']['lifetime'])
+
     def test_full_dine_in_flow(self):
         b = client(self.buyer)
         self.approve()
