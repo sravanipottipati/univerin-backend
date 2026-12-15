@@ -69,3 +69,43 @@ class PrepEtaTests(TestCase):
         Vendor.objects.create(user=other, shop_name='X', category='restaurant', phone_number='9', address='x', town='K')
         c = APIClient(); c.force_authenticate(other)
         self.assertEqual(c.post(f'/api/orders/{self.order.id}/prep-time/', {'add': 5}, format='json').status_code, 404)
+
+
+class ProductPrepTimeTests(TestCase):
+    """Preparation time saved on products (founder, 15 Dec 2026)."""
+
+    setUp = PrepEtaTests.setUp
+
+    def add_item(self, name, minutes):
+        from orders.models import OrderItem
+        from vendors.models import Product
+        p = Product.objects.create(vendor=self.shop, name=name, price=D('100'), prep_minutes=minutes)
+        OrderItem.objects.create(order=self.order, product=p, quantity=1, price=D('100'))
+        return p
+
+    @patch('orders.views.create_next_delivery_offer')
+    @patch('orders.views.create_notification')
+    def test_slowest_item_is_the_default(self, _n, _o):
+        self.add_item('Juice', 0); self.add_item('Biryani', 45); self.add_item('Old item', None)
+        row = self.c.get('/api/orders/vendor/').data['orders'][0]
+        self.assertEqual(row['suggested_prep_minutes'], 45)
+        self.assertIsNone(row['partner_phone'])
+        self.c.post(f'/api/orders/{self.order.id}/status/', {'status': 'accepted'}, format='json')
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.prep_minutes, 45)
+
+    @patch('orders.views.create_next_delivery_offer')
+    @patch('orders.views.create_notification')
+    def test_readily_available(self, _n, _o):
+        self.add_item('Juice', 0)
+        self.c.post(f'/api/orders/{self.order.id}/status/', {'status': 'accepted', 'prep_minutes': 0}, format='json')
+        self.order.refresh_from_db()
+        self.assertEqual(self.order.prep_minutes, 0)
+        self.assertLessEqual(self.order.ready_at, timezone.now())
+
+    def test_saved_from_product_form(self):
+        p = self.add_item('Dosa', None)
+        url = f'/api/vendors/products/{p.id}/'
+        r = self.c.patch(url, {'prep_minutes': '15'}, format='multipart')
+        self.assertEqual((r.status_code, r.data['product']['prep_minutes']), (200, 15), r.data)
+        self.assertEqual(self.c.patch(url, {'prep_minutes': '500'}, format='multipart').status_code, 400)

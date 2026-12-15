@@ -152,6 +152,8 @@ class Product(models.Model):
     # Combo (founder, 15 Dec 2026): items sold together under one name and one price, e.g.
     # [{"name": "Crispy Fried Chicken", "qty": 18}, {"name": "Drinks", "qty": 4}]. Empty = not a combo.
     combo_items    = models.JSONField(default=list, blank=True)
+    # Minutes to prepare, set on the product form (founder, 15 Dec 2026). 0 = readily available, empty = not set.
+    prep_minutes   = models.PositiveSmallIntegerField(null=True, blank=True)
     image        = CloudinaryField('image', folder='shop2me/products', blank=True, null=True)
     created_at   = models.DateTimeField(auto_now_add=True)
     updated_at   = models.DateTimeField(auto_now=True)

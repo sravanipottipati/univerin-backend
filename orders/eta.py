@@ -45,7 +45,13 @@ def ready_at(order):
     if order.ready_at:
         return order.ready_at
     start = order.accepted_at or order.created_at
-    return start + timedelta(minutes=order.prep_minutes or DEFAULT_PREP)
+    return start + timedelta(minutes=DEFAULT_PREP if order.prep_minutes is None else order.prep_minutes)
+
+
+def suggested_prep(order):
+    """The slowest item decides. None when no item has a preparation time set."""
+    times = [i.product.prep_minutes for i in order.items.all() if i.product_id and i.product.prep_minutes is not None]
+    return max(times) if times else None
 
 
 def minutes_until(when, now=None):

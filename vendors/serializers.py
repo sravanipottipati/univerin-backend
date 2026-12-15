@@ -40,7 +40,7 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
         fields = ['id', 'name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category',
-                  'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'combo_items', 'image', 'image_url', 'variants', 'created_at',
+                  'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'combo_items', 'prep_minutes', 'image', 'image_url', 'variants', 'created_at',
                   'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
 
@@ -193,8 +193,13 @@ class VendorRegisterSerializer(serializers.ModelSerializer):
 class AddProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
-        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'combo_items', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
+        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'combo_items', 'prep_minutes', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
+
+    def validate_prep_minutes(self, value):
+        if value is not None and value > 120:
+            raise serializers.ValidationError('Preparation time can be at most 120 minutes.')
+        return value
 
     def validate_combo_items(self, value):
         """Combo contents: up to 20 lines of {name, qty}. Blank lines are dropped."""

@@ -368,9 +368,15 @@ class VendorOrdersView(APIView):
             vendor = request.user.vendor
         except Exception:
             return Response({'error': 'You do not have a shop'}, status=400)
-        orders     = list(with_order_details(Order.objects.filter(vendor=vendor)).order_by('-created_at'))
-        serializer = OrderSerializer(orders, many=True)
-        return Response({'count': len(orders), 'orders': serializer.data})
+        orders = list(with_order_details(Order.objects.filter(vendor=vendor))
+                      .select_related('delivery_partner').order_by('-created_at'))
+        rows = OrderSerializer(orders, many=True).data
+        for row, order in zip(rows, orders):
+            # Who is coming, and their number, only while the order is running.
+            partner = order.delivery_partner if order.status in ('accepted', 'preparing', 'dispatched') else None
+            row['partner_name'] = partner.full_name if partner else None
+            row['partner_phone'] = partner.phone_number if partner else None
+        return Response({'count': len(orders), 'orders': rows})
 
 
 
@@ -507,14 +513,16 @@ class UpdateOrderStatusView(APIView):
             )
 
             if was_first_acceptance:
-                # Preparation time chosen by the seller (default 10 min), founder 13 Dec 2026.
+                # Chosen by the seller on accept; otherwise the slowest item's own time, else 10 min.
                 from datetime import timedelta as _td
                 from django.utils import timezone as _tz
                 try:
-                    mins = int(request.data.get('prep_minutes') or 10)
+                    mins = int(request.data.get('prep_minutes'))
                 except (TypeError, ValueError):
-                    mins = 10
-                mins = max(5, min(mins, 120))
+                    from .eta import DEFAULT_PREP, suggested_prep
+                    mins = suggested_prep(order)
+                    mins = DEFAULT_PREP if mins is None else mins
+                mins = max(0, min(mins, 120))
                 order.prep_minutes = mins
                 order.ready_at = _tz.now() + _td(minutes=mins)
 
@@ -1159,7 +1167,7 @@ class AddPrepTimeView(APIView):
         from .eta import ready_at as _ready
         base = max(_ready(order), _tz.now())
         order.ready_at = base + _td(minutes=add)
-        order.prep_minutes = (order.prep_minutes or 10) + add
+        order.prep_minutes = (10 if order.prep_minutes is None else order.prep_minutes) + add
         order.save(update_fields=['ready_at', 'prep_minutes', 'updated_at'])
         from .eta import estimate
         return Response({'ok': True, 'ready_at': order.ready_at.isoformat(), 'prep_minutes': order.prep_minutes,

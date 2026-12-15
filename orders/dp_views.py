@@ -90,6 +90,7 @@ class DPAvailableOrdersView(APIView):
                     'quantity': item.quantity,
                     'price': str(item.price),
                     'combo': getattr(item.product, 'combo_items', None) or [],
+                    'prep_minutes': item.product.prep_minutes,
                 }
                 for item in offer.order.items.select_related('product', 'variant').all()
             ],
@@ -531,6 +532,7 @@ class DPMyActiveOrderView(APIView):
                     'quantity': item.quantity,
                     'price': str(item.price),
                     'combo': getattr(item.product, 'combo_items', None) or [],
+                    'prep_minutes': item.product.prep_minutes,
                 }
                 for item in order.items.select_related('product', 'variant').all()
             ],
