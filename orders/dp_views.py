@@ -505,7 +505,7 @@ class DPMyActiveOrderView(APIView):
 
         order = Order.objects.filter(
             delivery_partner=request.user,
-        ).exclude(dp_status__in=['delivered', 'unassigned']).first()
+        ).exclude(dp_status__in=['delivered', 'unassigned']).exclude(status__in=['cancelled', 'rejected']).first()
 
         if not order:
             return Response(None, status=http_status.HTTP_200_OK)

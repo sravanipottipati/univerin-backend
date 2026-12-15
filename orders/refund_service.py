@@ -209,17 +209,18 @@ def process_reserved_refund(refund_id):
 
 
 @transaction.atomic
-def transition_order_with_refund(order_id, *, target_status, reason=None):
+def transition_order_with_refund(order_id, *, target_status, reason=None, allow_accepted=False):
     """
     Atomically cancel/reject a placed order and reserve its refund.
-    Does not call Razorpay.
+    Does not call Razorpay. allow_accepted is only for orders/buyer_cancel.py,
+    which checks the OTP and that cooking has not started.
     """
     if target_status not in ("rejected", "cancelled"):
         raise RefundError("Unsupported refund transition.")
 
     order = Order.objects.select_for_update().get(pk=order_id)
 
-    if order.status != "placed":
+    if order.status not in (("placed", "accepted") if allow_accepted else ("placed",)):
         raise RefundError(
             "Only placed orders can be rejected or cancelled."
         )

@@ -3,7 +3,7 @@ from django.urls import path
 from .views import RefundRequestView, AdminRefundView
 from .payment_views import payment_failed, create_razorpay_only, place_order_after_payment, razorpay_checkout_status, recover_razorpay_checkout
 from .views import (ClearNotificationsView,submit_return, PlaceOrderView, BuyerOrdersView,
-                    VendorOrdersView, UpdateOrderStatusView, cancel_order,
+                    VendorOrdersView, UpdateOrderStatusView, cancel_order, cancel_order_otp,
                     OrderDetailView, NotificationListView,
                     MarkNotificationReadView, SubmitReviewView,
                     get_cart, add_to_cart, update_cart_item,
@@ -50,5 +50,6 @@ urlpatterns = [
     path('payment/place-after-payment/',         place_order_after_payment,          name='place-after-payment'),
     path('payment/recover-checkout/', recover_razorpay_checkout, name='razorpay-recover-checkout'),
     path('payment/checkout-status/',              razorpay_checkout_status,          name='razorpay-checkout-status'),
+    path('<uuid:order_id>/cancel/otp/',          cancel_order_otp,             name='cancel-order-otp'),
     path('<uuid:order_id>/cancel/',              cancel_order,                 name='cancel-order'),
 ]

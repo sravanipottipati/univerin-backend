@@ -571,30 +571,11 @@ class UpdateOrderStatusView(APIView):
                 return Response({'error': 'Not your order'}, status=403)
             if new_status != 'cancelled':
                 return Response({'error': 'Buyers can only cancel orders'}, status=400)
-            if order.status not in ['placed']:
-                return Response({'error': 'Can only cancel orders that are just placed'}, status=400)
+            from .buyer_cancel import CancelError, cancel_by_buyer
             try:
-                order = transition_order_with_refund(
-                    order.id, target_status='cancelled'
-                )
-            except RefundError as exc:
-                return Response({'error': str(exc)}, status=409)
-            # Notify vendor of cancellation
-            create_notification(
-                user=order.vendor.user,
-                notif_type='order_cancelled',
-                title='Order Cancelled ❌',
-                message=f'Order #{str(order.id)[:8].upper()} was cancelled by customer.',
-                order=order,
-            )
-            # Notify buyer their cancellation went through
-            create_notification(
-                user=order.buyer,
-                notif_type='order_cancelled',
-                title='Order Cancelled ❌',
-                message=f'Your order from {order.vendor.shop_name} has been cancelled.',
-                order=order,
-            )
+                order = cancel_by_buyer(order.id, user, request.data.get('otp'))
+            except CancelError as exc:
+                return Response({'error': str(exc), **exc.extra}, status=exc.status)
             return Response({'message': 'Order cancelled', 'order': OrderSerializer(order).data})
         return Response({'error': 'Unauthorized'}, status=403)
 
@@ -1075,23 +1056,29 @@ class AdminRefundView(APIView):
 @api_view(['POST'])
 @permission_classes([IsAuthenticated])
 def cancel_order(request, order_id):
-    """Cancel an order"""
+    """Buyer cancels; body {"otp"} only when the restaurant has accepted. Rules: orders/buyer_cancel.py"""
+    from .buyer_cancel import CancelError, cancel_by_buyer
     try:
-        order = Order.objects.get(id=order_id, buyer=request.user)
-        if order.status != 'placed':
-            return Response(
-                {'error': 'Order cannot be cancelled'}, status=400
-            )
-        try:
-            transition_order_with_refund(
-                order.id, target_status='cancelled'
-            )
-        except RefundError as exc:
-            return Response({'error': str(exc)}, status=409)
-        return Response({'message': 'Order cancelled successfully'})
+        order = cancel_by_buyer(order_id, request.user, request.data.get('otp'))
     except Order.DoesNotExist:
         return Response({'error': 'Order not found'}, status=404)
+    except CancelError as exc:
+        return Response({'error': str(exc), **exc.extra}, status=exc.status)
+    return Response({'message': 'Order cancelled successfully', 'order': OrderSerializer(order).data})
 
+
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def cancel_order_otp(request, order_id):
+    """Send the OTP that confirms cancelling an accepted order."""
+    from .buyer_cancel import CancelError, send_cancel_otp
+    try:
+        last4 = send_cancel_otp(order_id, request.user)
+    except Order.DoesNotExist:
+        return Response({'error': 'Order not found'}, status=404)
+    except CancelError as exc:
+        return Response({'error': str(exc), **exc.extra}, status=exc.status)
+    return Response({'message': 'OTP sent', 'phone_last4': last4})
 
 
 # ─── BUYER LIVE DELIVERY TRACKING ────────────────────────────────────────────

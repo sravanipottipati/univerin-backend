@@ -104,6 +104,12 @@ class OrderSerializer(serializers.ModelSerializer):
         # A refund request counts too, so the app hides the Return button after one.
         return hasattr(obj, 'return_request') or hasattr(obj, 'refund')
 
+    cancel_mode = serializers.SerializerMethodField()
+
+    def get_cancel_mode(self, obj):
+        from orders.buyer_cancel import cancel_mode
+        return cancel_mode(obj)
+
     suggested_prep_minutes = serializers.SerializerMethodField()
 
     def get_suggested_prep_minutes(self, obj):
@@ -130,4 +136,4 @@ class OrderSerializer(serializers.ModelSerializer):
         fields = ['id', 'order_number', 'buyer_name', 'buyer_phone', 'shop_name', 'vendor_id', 'status', 'total_amount', 'commission_rate', 'commission_amount', 'tcs_amount',
                   'platform_fee', 'delivery_fee', 'gst_on_delivery', 'delivery_address', 'receiver_phone', 'instructions',
                   'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'refund', 'vendor_gstin', 'dp_status', 'delivery_partner',
-                  'prep_minutes', 'suggested_prep_minutes', 'ready_at', 'eta']
+                  'prep_minutes', 'suggested_prep_minutes', 'ready_at', 'eta', 'cancel_mode']

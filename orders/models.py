@@ -402,6 +402,16 @@ class DeliveryOffer(models.Model):
         )
 
 
+class OrderCancelOtp(models.Model):
+    """OTP a buyer enters to cancel an order the restaurant already accepted (orders/buyer_cancel.py)."""
+    order = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='cancel_otp')
+    code = models.CharField(max_length=6, blank=True)
+    expires_at = models.DateTimeField()
+    attempts = models.PositiveSmallIntegerField(default=0)
+    sends = models.PositiveSmallIntegerField(default=0)
+    sent_at = models.DateTimeField(null=True, blank=True)
+
+
 class PushNotificationJob(models.Model):
     """Persistent queue for asynchronous Expo push notifications."""
 
