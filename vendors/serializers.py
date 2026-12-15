@@ -135,8 +135,10 @@ class VendorOwnerSerializer(VendorSerializer):
         fields = VendorSerializer.Meta.fields + [
             'pan', 'bank_account_name', 'bank_account_number',
             'bank_ifsc_code', 'bank_name', 'fssai_certificate',
-            'open_now', 'extra_categories',
+            'open_now', 'extra_categories', 'state', 'owner_name',
         ]
+
+    owner_name = serializers.CharField(source='user.full_name', read_only=True)
 
     # The seller's own Open switch stays as they set it; open_now adds the timings.
     is_open = serializers.BooleanField(read_only=True)

@@ -243,13 +243,28 @@ class MyShopView(APIView):
         except Exception:
             return Response({'error': 'You do not have a shop yet'}, status=404)
         # Phase 9: category and minimum order are set by UNIVERIN (the app shows them locked).
-        allowed_fields = ['shop_name', 'address', 'town', 'state', 'gstin', 'pan', 'fssai_number', 'phone_number', 'description', 'delivery_radius', 'delivery_time', 'latitude', 'longitude', 'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name', 'opening_time', 'closing_time', 'weekly_off']
+        allowed_fields = ['shop_name', 'address', 'town', 'state', 'gstin', 'pan', 'fssai_number', 'phone_number', 'description', 'delivery_radius', 'latitude', 'longitude', 'bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name', 'opening_time', 'closing_time', 'weekly_off']
         bank_fields = ('bank_account_name', 'bank_account_number', 'bank_ifsc_code', 'bank_name')
         bank_before = tuple((getattr(vendor, f) or '') for f in bank_fields)
         for field in allowed_fields:
             if field in request.data:
                 setattr(vendor, field, request.data[field])
         bank_changed = any(bank_before) and tuple((getattr(vendor, f) or '') for f in bank_fields) != bank_before
+        # Delivery time in minutes. (The old app sends 'delivery_time' text that was never
+        # saved and always reads "30 mins", so it is ignored on purpose.)
+        if 'estimated_delivery_time' in request.data:
+            try:
+                minutes = int(request.data['estimated_delivery_time'])
+            except (TypeError, ValueError):
+                minutes = 0
+            if not 1 <= minutes <= 180:
+                return Response({'error': 'Delivery time must be 1 to 180 minutes.'}, status=400)
+            vendor.estimated_delivery_time = minutes
+        owner_name = None
+        if 'owner_name' in request.data:
+            owner_name = str(request.data['owner_name'] or '').strip()
+            if not owner_name or len(owner_name) > request.user._meta.get_field('full_name').max_length:
+                return Response({'error': 'Enter the owner name.'}, status=400)
         # Timings must be real times (they now decide when the shop takes orders).
         from .hours import clean_breaks, parse
         for f in ('opening_time', 'closing_time'):
@@ -303,6 +318,9 @@ class MyShopView(APIView):
             from django.utils import timezone as tz
             vendor.bank_changed_at = tz.now()
         vendor.save()
+        if owner_name and owner_name != request.user.full_name:
+            request.user.full_name = owner_name
+            request.user.save(update_fields=['full_name'])
         if bank_changed:
             from orders.views import create_notification
             create_notification(user=request.user, notif_type='settlement', title='Bank details changed',
