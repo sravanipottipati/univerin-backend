@@ -58,7 +58,6 @@ def seller_dashboard_invoice(request, order_id):
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def settlement_statement(request):
-    from .invoice_generator import generate_settlement_statement
     try:
         vendor = request.user.vendor
     except Exception:
@@ -66,13 +65,8 @@ def settlement_statement(request):
     today = date.today()
     last_monday = today - timedelta(days=today.weekday()+7)
     last_sunday = last_monday + timedelta(days=6)
-    from billing.models import OrderPricingBreakdown
     from .v2 import restaurant_statement
-    # Weeks with new-billing orders (Model A / B) get the new statement, which also lists older orders.
-    new_billing = OrderPricingBreakdown.objects.filter(order__vendor=vendor, order__created_at__date__gte=last_monday,
-                                                       order__created_at__date__lte=last_sunday).exists()
-    buffer = (restaurant_statement(vendor, last_monday, last_sunday) if new_billing
-              else generate_settlement_statement(vendor, last_monday, last_sunday))
+    buffer = restaurant_statement(vendor, last_monday, last_sunday)
     response = HttpResponse(buffer, content_type='application/pdf')
     response['Content-Disposition'] = f'inline; filename="settlement_{vendor.shop_name}.pdf"'
     return response

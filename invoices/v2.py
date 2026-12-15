@@ -218,10 +218,12 @@ def restaurant_statement(vendor, d0, d1):
     from orders.models import Order
     tz = timezone.get_current_timezone()
     from datetime import datetime, time
+    from django.db.models.functions import Coalesce
     start = datetime.combine(d0, time.min, tz)
     end = datetime.combine(d1 + timedelta(days=1), time.min, tz)
-    orders = (Order.objects.filter(vendor=vendor, status='delivered', created_at__gte=start, created_at__lt=end)
-              .select_related('pricing_breakdown__config').order_by('created_at'))
+    orders = (Order.objects.filter(vendor=vendor, status='delivered')
+              .annotate(done_at=Coalesce('delivered_at', 'updated_at')).filter(done_at__gte=start, done_at__lt=end)
+              .select_related('pricing_breakdown__config').order_by('done_at'))
 
     def body(s):
         prov = any(is_provisional(breakdown_of(o)) for o in orders if breakdown_of(o))
@@ -242,7 +244,7 @@ def restaurant_statement(vendor, d0, d1):
             other = food - comm - share - pay
             for k, v in (('food', food), ('comm', comm), ('share', share), ('other', other), ('pay', pay)):
                 tot[k] += v
-            rows.append([p(f'{o.order_number}<br/><font color="#6b7280">{timezone.localtime(o.created_at):%d %b}</font>'),
+            rows.append([p(f'{o.order_number}<br/><font color="#6b7280">{timezone.localtime(o.done_at):%d %b}</font>'),
                          p(m.get('model', 'B') if b is not None else 'Old', align='CENTER'), p(rs(food), align='RIGHT'),
                          p(rs(comm), align='RIGHT'), p(rs(share), align='RIGHT'), p(rs(other), align='RIGHT'), p(rs(pay), align='RIGHT')])
         rows.append([p('<b>Total</b>'), p(''), p(f'<b>{rs(tot["food"])}</b>', align='RIGHT'), p(f'<b>{rs(tot["comm"])}</b>', align='RIGHT'),

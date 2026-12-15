@@ -82,7 +82,7 @@ class NewBillTests(TestCase):
         from orders.models import Order
         a, b = self.place(self.shop_a), self.place(self.shop_b)
         last_week = timezone.now() - timedelta(days=7)
-        Order.objects.filter(pk__in=[a.pk, b.pk]).update(status='delivered', created_at=last_week)
+        Order.objects.filter(pk__in=[a.pk, b.pk]).update(status='delivered', created_at=last_week, delivered_at=last_week)
         seller = APIClient(); seller.force_authenticate(self.owner_a)
         st = text(seller.get('/api/invoices/settlement/'))
         self.assertIn('SETTLEMENT STATEMENT', st)

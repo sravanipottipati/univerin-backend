@@ -368,7 +368,8 @@ class VendorOrdersView(APIView):
             vendor = request.user.vendor
         except Exception:
             return Response({'error': 'You do not have a shop'}, status=400)
-        orders = list(with_order_details(Order.objects.filter(vendor=vendor))
+        from billing.earnings import seller_earning_json, with_money
+        orders = list(with_money(with_order_details(Order.objects.filter(vendor=vendor)))
                       .select_related('delivery_partner').order_by('-created_at'))
         rows = OrderSerializer(orders, many=True).data
         for row, order in zip(rows, orders):
@@ -376,6 +377,9 @@ class VendorOrdersView(APIView):
             partner = order.delivery_partner if order.status in ('accepted', 'preparing', 'dispatched') else None
             row['partner_name'] = partner.full_name if partner else None
             row['partner_phone'] = partner.phone_number if partner else None
+            row['earning'] = seller_earning_json(order)
+            row['restaurant_settlement'] = row['earning']['you_get']   # name used by app 1.0.3
+            row['delivered_at'] = order.done_at.isoformat() if order.status == 'delivered' else None
         return Response({'count': len(orders), 'orders': rows})
 
 
@@ -601,6 +605,10 @@ class OrderDetailView(APIView):
             and order.delivery_otp
         ):
             data['delivery_otp'] = order.delivery_otp
+
+        if order.vendor.user_id == user.id:
+            from billing.earnings import seller_earning_json, with_money
+            data['earning'] = seller_earning_json(with_money(Order.objects.filter(pk=order.pk)).get())
 
         return Response(data)
 

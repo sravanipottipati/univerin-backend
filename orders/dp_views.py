@@ -553,12 +553,14 @@ class DPEarningsView(APIView):
         if request.user.user_type != 'delivery_partner':
             return Response({'error': 'Not a delivery partner account'}, status=http_status.HTTP_403_FORBIDDEN)
 
+        from django.db.models.functions import Coalesce
+        from billing.earnings import partner_balance
         from billing.models import PartnerEarning
 
         delivered_orders = Order.objects.filter(
             delivery_partner=request.user,
             dp_status='delivered',
-        )
+        ).annotate(done_at=Coalesce('delivered_at', 'updated_at'))
         today = timezone.localdate()
 
         def totals(orders, earnings):
@@ -569,26 +571,27 @@ class DPEarningsView(APIView):
 
         mine = PartnerEarning.objects.filter(partner=request.user)
         today_total, today_incentive = totals(
-            delivered_orders.filter(updated_at__date=today), mine.filter(delivered_at__date=today))
+            delivered_orders.filter(done_at__date=today), mine.filter(delivered_at__date=today))
         all_time_total, all_time_incentive = totals(delivered_orders, mine)
         week_start = today - timedelta(days=6)
         week_total, week_incentive = totals(
-            delivered_orders.filter(updated_at__date__gte=week_start), mine.filter(delivered_at__date__gte=week_start))
+            delivered_orders.filter(done_at__date__gte=week_start), mine.filter(delivered_at__date__gte=week_start))
         recent = [{'order_number': e.order.order_number, 'shop': e.order.vendor.shop_name,
                    'at': e.delivered_at.isoformat(), 'pay': str(e.base_pay), 'bonus': str(e.incentive), 'total': str(e.total)}
                   for e in mine.select_related('order__vendor').order_by('-delivered_at')[:15]]
 
         return Response({
             'today_earnings': str(today_total),
-            'today_deliveries': delivered_orders.filter(updated_at__date=today).count(),
+            'today_deliveries': delivered_orders.filter(done_at__date=today).count(),
             'today_incentives': str(today_incentive),
             'all_time_earnings': str(all_time_total),
             'all_time_deliveries': delivered_orders.count(),
             'all_time_incentives': str(all_time_incentive),
             'week_earnings': str(week_total),
-            'week_deliveries': delivered_orders.filter(updated_at__date__gte=week_start).count(),
+            'week_deliveries': delivered_orders.filter(done_at__date__gte=week_start).count(),
             'week_incentives': str(week_incentive),
             'recent': recent,
+            **partner_balance(request.user),
             'rating': {k: v for k, v in __import__('delivery_partner.ratings', fromlist=['summary']).summary(request.user.id).items()
                        if k in ('average', 'count', 'top_tags')},
         }, status=http_status.HTTP_200_OK)

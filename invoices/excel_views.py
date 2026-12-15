@@ -11,6 +11,7 @@ from rest_framework.permissions import IsAuthenticated
 from orders.models import Order
 from decimal import Decimal
 from datetime import datetime
+from django.utils import timezone
 
 BLUE_FILL = PatternFill("solid", fgColor="2563EB")
 ORANGE_FILL = PatternFill("solid", fgColor="F97316")
@@ -75,10 +76,11 @@ def seller_monthly_excel(request):
     month = int(request.GET.get("month", datetime.now().month))
     year = int(request.GET.get("year", datetime.now().year))
 
-    orders = Order.objects.filter(
-        vendor=vendor, status="delivered",
-        created_at__month=month, created_at__year=year
-    ).order_by("created_at")
+    # Same figures and dates as the settlement that is paid (billing/earnings.py).
+    from billing.earnings import seller_earning, with_money
+    orders = (with_money(Order.objects.filter(vendor=vendor, status="delivered"))
+              .filter(done_at__month=month, done_at__year=year).order_by("done_at"))
+    rows = [(order, seller_earning(order)) for order in orders]
 
     wb = openpyxl.Workbook()
 
@@ -88,8 +90,8 @@ def seller_monthly_excel(request):
     month_name = datetime(year, month, 1).strftime("%B %Y")
     start_row = add_univerin_header(ws1, f"Monthly Earnings Statement — {month_name}", f"Seller: {vendor.shop_name}")
 
-    headers = ["Order ID", "Date", "Item Total (excl. GST)", "GST on Items", "Item Total (incl. GST)", "Commission", "TCS (1%)", "Total Deductions", "Net Earnings", "Status"]
-    col_widths = [20, 15, 20, 15, 22, 15, 12, 18, 15, 12]
+    headers = ["Order", "Delivered", "Food Sales", "Commission", "GST on Commission", "Delivery Share", "TDS / TCS", "Total Deductions", "You Receive", "Payout"]
+    col_widths = [20, 15, 15, 15, 20, 16, 12, 18, 15, 12]
 
     for col, (h, w) in enumerate(zip(headers, col_widths), 1):
         cell = ws1.cell(row=start_row, column=col, value=h)
@@ -98,47 +100,25 @@ def seller_monthly_excel(request):
 
     ws1.row_dimensions[start_row].height = 30
 
-    total_ov = Decimal("0"); total_comm = Decimal("0")
-    total_tcs = Decimal("0"); total_net = Decimal("0")
+    KEYS = ("food", "commission", "commission_gst", "delivery_share", "tax", "you_get")
+    total = {k: sum((e[k] for _, e in rows), Decimal("0")) for k in KEYS}
 
-    for i, order in enumerate(orders):
-        row = start_row + 1 + i
-        ov   = Decimal(str(order.subtotal or 0))
-        gst_amt = Decimal("0")
-        for item in order.items.all():
-            gst_pct = Decimal(str(item.product.gst_percentage or 0))
-            gst_amt += Decimal(str(item.price)) * item.quantity * gst_pct / 100
-        ov_gst = ov + gst_amt
-        comm = Decimal(str(order.commission_amount or 0))
-        tcs  = Decimal(str(order.tcs_amount or 0))
-        ded  = comm + tcs
-        net  = ov - ded
-        total_ov += ov; total_comm += comm
-        total_tcs += tcs; total_net += net
+    def amounts(e):
+        values = [e["food"], e["commission"], e["commission_gst"], e["delivery_share"], e["tax"], e["food"] - e["you_get"], e["you_get"]]
+        return [f"Rs.{v:.2f}" for v in values]
 
+    for i, (order, e) in enumerate(rows):
         fill = LIGHT_FILL if i % 2 == 0 else PatternFill("solid", fgColor="FFFFFF")
-        row_data = [
-            str(order.id)[:12].upper(),
-            order.created_at.strftime("%d %b %Y"),
-            f"Rs.{ov:.2f}",
-            f"Rs.{gst_amt:.2f}",
-            f"Rs.{ov_gst:.2f}",
-            f"Rs.{comm:.2f}",
-            f"Rs.{tcs:.2f}",
-            f"Rs.{ded:.2f}",
-            f"Rs.{net:.2f}",
-            order.status.title()
-        ]
-        aligns = ["left","center","right","right","right","right","right","right","right","center"]
-        for col, (val, align) in enumerate(zip(row_data, aligns), 1):
-            cell = ws1.cell(row=row, column=col, value=val)
-            style_cell(cell, align=align)
+        row_data = [order.order_number, timezone.localtime(order.done_at).strftime("%d %b %Y"), *amounts(e),
+                    {"paid": "Paid", "on_hold": "On hold"}.get(e["state"], "Pending")]
+        for col, val in enumerate(row_data, 1):
+            cell = ws1.cell(row=start_row + 1 + i, column=col, value=val)
+            style_cell(cell, align="left" if col == 1 else "center" if col in (2, 10) else "right")
             cell.fill = fill
 
     # Total row
-    total_row = start_row + 1 + len(orders)
-    total_data = ["TOTAL", "", f"Rs.{total_ov:.2f}", f"Rs.{total_comm:.2f}", f"Rs.{total_tcs:.2f}", f"Rs.{total_comm+total_tcs:.2f}", f"Rs.{total_net:.2f}", ""]
-    for col, val in enumerate(total_data, 1):
+    total_row = start_row + 1 + len(rows)
+    for col, val in enumerate(["TOTAL", "", *amounts(total), ""], 1):
         cell = ws1.cell(row=total_row, column=col, value=val)
         cell.font = Font(bold=True, size=10, color="FFFFFF")
         cell.fill = GREEN_FILL
@@ -146,31 +126,19 @@ def seller_monthly_excel(request):
         cell.border = Border(left=Side(style="thin"), right=Side(style="thin"), top=Side(style="thin"), bottom=Side(style="thin"))
 
     # Summary box
-    summary_row = total_row + 2
-    ws1.cell(row=summary_row, column=1, value="SUMMARY").font = Font(bold=True, size=12)
-    summary_data = [
-        ("Gross Order Value", f"Rs.{total_ov:.2f}"),
-        ("Total Commission", f"Rs.{total_comm:.2f}"),
-        ("Total TCS Deducted", f"Rs.{total_tcs:.2f}"),
-        ("Total Deductions", f"Rs.{total_comm+total_tcs:.2f}"),
-        ("NET PAYOUT", f"Rs.{total_net:.2f}"),
-    ]
-    for j, (label, value) in enumerate(summary_data):
-        r = summary_row + 1 + j
-        lc = ws1.cell(row=r, column=1, value=label)
-        vc = ws1.cell(row=r, column=2, value=value)
-        is_total = label == "NET PAYOUT"
-        lc.font = Font(bold=is_total, size=10, color="16A34A" if is_total else "111827")
-        vc.font = Font(bold=is_total, size=10, color="16A34A" if is_total else "111827")
-        if is_total:
-            lc.fill = PatternFill("solid", fgColor="F0FDF4")
-            vc.fill = PatternFill("solid", fgColor="F0FDF4")
+    paid = sum((e["you_get"] for _, e in rows if e["state"] == "paid"), Decimal("0"))
+    ws1.cell(row=total_row + 2, column=1, value="SUMMARY").font = Font(bold=True, size=12)
+    for j, (label, value) in enumerate([("Food sales", total["food"]), ("Total deductions", total["food"] - total["you_get"]),
+                                        ("YOU RECEIVE", total["you_get"]), ("Already paid", paid), ("Still to be paid", total["you_get"] - paid)]):
+        for col, val in ((1, label), (2, f"Rs.{value:.2f}")):
+            cell = ws1.cell(row=total_row + 3 + j, column=col, value=val)
+            cell.font = Font(bold=label == "YOU RECEIVE", size=10, color="16A34A" if label == "YOU RECEIVE" else "111827")
 
     # ── Sheet 2: GST Details ────────────────────────────────────────────
     ws2 = wb.create_sheet("GST Details")
     start_row2 = add_univerin_header(ws2, f"GST Details — {month_name}", f"Seller: {vendor.shop_name} | GSTIN: {getattr(vendor, 'gstin', 'N/A') or 'N/A'}")
 
-    gst_headers = ["Order ID", "Date", "Taxable Value", "Commission", "GST on Commission (18%)", "CGST (9%)", "SGST (9%)", "TCS (1%)"]
+    gst_headers = ["Order ID", "Date", "Taxable Value", "Commission", "GST on Commission (18%)", "CGST (9%)", "SGST (9%)", "TDS / TCS"]
     gst_widths  = [20, 15, 15, 15, 22, 12, 12, 12]
     for col, (h, w) in enumerate(zip(gst_headers, gst_widths), 1):
         cell = ws2.cell(row=start_row2, column=col, value=h)
@@ -178,16 +146,13 @@ def seller_monthly_excel(request):
         ws2.column_dimensions[get_column_letter(col)].width = w
     ws2.row_dimensions[start_row2].height = 30
 
-    for i, order in enumerate(orders):
+    for i, (order, e) in enumerate(rows):
         row = start_row2 + 1 + i
-        ov   = Decimal(str(order.subtotal or 0))
-        comm = Decimal(str(order.commission_amount or 0))
-        gst  = Decimal(str(order.gst_on_platform or 0))
-        tcs  = Decimal(str(order.tcs_amount or 0))
+        ov, comm, gst, tcs = e["food"], e["commission"], e["commission_gst"], e["tax"]
         fill = LIGHT_FILL if i % 2 == 0 else PatternFill("solid", fgColor="FFFFFF")
         row_data = [
-            str(order.id)[:12].upper(),
-            order.created_at.strftime("%d %b %Y"),
+            order.order_number,
+            timezone.localtime(order.done_at).strftime("%d %b %Y"),
             f"Rs.{ov:.2f}",
             f"Rs.{comm:.2f}",
             f"Rs.{gst:.2f}",

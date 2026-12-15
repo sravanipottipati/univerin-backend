@@ -3,7 +3,6 @@ from rest_framework.response import Response
 from rest_framework.permissions import IsAuthenticated
 from rest_framework import status
 from .models import WalletTransaction
-from .serializers import WalletTransactionSerializer
 from vendors.models import Vendor
 from orders.models import Order
 from django.db.models import Sum
@@ -37,43 +36,15 @@ class WalletSummaryView(APIView):
             status='settled'
         ).aggregate(total=Sum('amount'))['total'] or 0
 
-        # Total orders delivered
-        total_orders = Order.objects.filter(
-            vendor=vendor,
-            status='delivered'
-        ).count()
-
-        # Total earnings = all delivered orders subtotal
-        from django.db.models import Sum as DSum
-        from orders.models import OrderItem
-        from decimal import Decimal
-
-        delivered_orders = Order.objects.filter(
-            vendor=vendor, status='delivered'
-        ).prefetch_related('items__product')
-
-        def calc_items_with_gst(orders):
-            total = Decimal('0')
-            for o in orders:
-                for i in o.items.all():
-                    gst = Decimal(str(i.product.gst_percentage or 0))
-                    total += Decimal(str(i.price)) * i.quantity * (1 + gst / 100)
-            return float(round(total, 2))
-
-        total_earnings = calc_items_with_gst(delivered_orders)
-
-        pending_orders = delivered_orders.filter(payment_status='pending')
-        pending_settlement = calc_items_with_gst(pending_orders)
-
-        settled_orders = delivered_orders.filter(payment_status='paid')
-        settled_amount = calc_items_with_gst(settled_orders)
-
+        from billing.earnings import seller_summary
+        mine = seller_summary(vendor)
         return Response({
             'shop_name':          vendor.shop_name,
-            'total_earnings':     float(total_earnings),
-            'pending_settlement': float(pending_settlement),
-            'settled_amount':     float(settled_amount),
-            'total_orders':       total_orders,
+            'total_earnings':     float(mine['total']),
+            'pending_settlement': float(mine['pending']),
+            'settled_amount':     float(mine['paid']),
+            'total_orders':       mine['orders'],
+            'periods':            mine['periods'],
             'pending_fees':       float(pending_fees),
             'settled_fees':       float(settled_fees),
         })
@@ -91,20 +62,14 @@ class WalletTransactionsView(APIView):
                 status=status.HTTP_400_BAD_REQUEST
             )
 
-        # Optional filter by status
-        filter_status = request.query_params.get('status', None)
-        transactions = WalletTransaction.objects.filter(
-            vendor=vendor
-        ).order_by('-created_at')
-
-        if filter_status:
-            transactions = transactions.filter(status=filter_status)
-
-        serializer = WalletTransactionSerializer(transactions, many=True)
-        return Response({
-            'count': transactions.count(),
-            'transactions': serializer.data
-        })
+        # The app calls this "settlement history": real payouts to the restaurant.
+        # (It used to list the platform fee noted on each order.)
+        from billing.earnings import seller_payouts
+        payouts = [{**p, 'status': 'settled' if p['status'] == 'paid' else p['status']} for p in seller_payouts(vendor)]
+        wanted = request.query_params.get('status')
+        if wanted:
+            payouts = [p for p in payouts if p['status'] == wanted]
+        return Response({'count': len(payouts), 'transactions': payouts})
 
 
 class WeeklyReportView(APIView):
