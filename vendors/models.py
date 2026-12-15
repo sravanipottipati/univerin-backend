@@ -149,6 +149,9 @@ class Product(models.Model):
     cuisine      = models.CharField(max_length=50, blank=True, default='')
     # Buyer customisation groups set by the seller; see vendors/customisation.py
     customisations = models.JSONField(default=list, blank=True)
+    # Combo (founder, 15 Dec 2026): items sold together under one name and one price, e.g.
+    # [{"name": "Crispy Fried Chicken", "qty": 18}, {"name": "Drinks", "qty": 4}]. Empty = not a combo.
+    combo_items    = models.JSONField(default=list, blank=True)
     image        = CloudinaryField('image', folder='shop2me/products', blank=True, null=True)
     created_at   = models.DateTimeField(auto_now_add=True)
     updated_at   = models.DateTimeField(auto_now=True)

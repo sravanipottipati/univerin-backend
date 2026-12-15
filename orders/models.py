@@ -97,6 +97,9 @@ class Order(models.Model):
     picked_up_at         = models.DateTimeField(null=True, blank=True)
     delivered_at         = models.DateTimeField(null=True, blank=True)
     closed_at            = models.DateTimeField(null=True, blank=True)  # cancelled or rejected
+    # Seller's preparation time (founder, 13 Dec 2026): chosen on accept (default 10 min), +5 min any time.
+    prep_minutes         = models.PositiveSmallIntegerField(null=True, blank=True)
+    ready_at             = models.DateTimeField(null=True, blank=True)
 
     # ── Delivery Partner fields ──────────────────────────────────
     DP_STATUS_CHOICES = (

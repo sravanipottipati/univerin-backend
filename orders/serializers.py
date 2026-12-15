@@ -22,12 +22,18 @@ class OrderItemSerializer(serializers.ModelSerializer):
             return str(obj.variant.mrp)
         return str(obj.product.mrp) if obj.product.mrp else None
 
+    product_combo = serializers.SerializerMethodField()
+
+    def get_product_combo(self, obj):
+        """What is inside a combo, so the kitchen and the partner see every item."""
+        return getattr(obj.product, 'combo_items', None) or []
+
     def get_product_gst(self, obj):
         return str(obj.product.gst_percentage) if obj.product.gst_percentage else '0'
 
     class Meta:
         model = OrderItem
-        fields = ['id', 'product', 'product_name', 'product_mrp', 'product_gst', 'product_image', 'quantity', 'price', 'customisation']
+        fields = ['id', 'product', 'product_name', 'product_mrp', 'product_gst', 'product_image', 'quantity', 'price', 'customisation', 'product_combo']
 
 class PlaceOrderSerializer(serializers.Serializer):
     vendor_id = serializers.UUIDField()
@@ -98,6 +104,16 @@ class OrderSerializer(serializers.ModelSerializer):
         # A refund request counts too, so the app hides the Return button after one.
         return hasattr(obj, 'return_request') or hasattr(obj, 'refund')
 
+    eta = serializers.SerializerMethodField()
+
+    def get_eta(self, obj):
+        """Food-ready time and estimated delivery (founder, 13 Dec 2026)."""
+        from orders.eta import estimate
+        try:
+            return estimate(obj)
+        except Exception:
+            return None
+
     def get_refund(self, obj):
         """Refund status the buyer may see. Admins' internal reasons are never sent."""
         from orders.refund_status import buyer_refund_status
@@ -107,4 +123,5 @@ class OrderSerializer(serializers.ModelSerializer):
         model = Order
         fields = ['id', 'order_number', 'buyer_name', 'buyer_phone', 'shop_name', 'vendor_id', 'status', 'total_amount', 'commission_rate', 'commission_amount', 'tcs_amount',
                   'platform_fee', 'delivery_fee', 'gst_on_delivery', 'delivery_address', 'receiver_phone', 'instructions',
-                  'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'refund', 'vendor_gstin', 'dp_status', 'delivery_partner']
+                  'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'refund', 'vendor_gstin', 'dp_status', 'delivery_partner',
+                  'prep_minutes', 'ready_at', 'eta']

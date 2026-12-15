@@ -89,6 +89,7 @@ class DPAvailableOrdersView(APIView):
                     ),
                     'quantity': item.quantity,
                     'price': str(item.price),
+                    'combo': getattr(item.product, 'combo_items', None) or [],
                 }
                 for item in offer.order.items.select_related('product', 'variant').all()
             ],
@@ -96,6 +97,7 @@ class DPAvailableOrdersView(APIView):
             'delivery_fee': str(offer.order.delivery_fee),
             # What the partner earns (fee + 10% share/allocation + bonuses running now), 13 Dec 2026.
             **partner_pay(offer.order),
+            **__import__('orders.eta', fromlist=['route_for_partner']).route_for_partner(offer.order, request.user),
             'payment_mode': offer.order.payment_mode,
             'created_at': offer.order.created_at.isoformat(),
         } for offer in offers]
@@ -528,6 +530,7 @@ class DPMyActiveOrderView(APIView):
                     ),
                     'quantity': item.quantity,
                     'price': str(item.price),
+                    'combo': getattr(item.product, 'combo_items', None) or [],
                 }
                 for item in order.items.select_related('product', 'variant').all()
             ],
@@ -535,6 +538,7 @@ class DPMyActiveOrderView(APIView):
             'total_amount': str(order.total_amount),
             'delivery_fee': str(order.delivery_fee),
             **partner_pay(order),
+            **__import__('orders.eta', fromlist=['route_for_partner']).route_for_partner(order, request.user),
             'payment_mode': order.payment_mode,
         }, status=http_status.HTTP_200_OK)
 class DPEarningsView(APIView):

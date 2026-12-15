@@ -506,6 +506,18 @@ class UpdateOrderStatusView(APIView):
                 new_status == 'accepted' and order.status == 'placed'
             )
 
+            if was_first_acceptance:
+                # Preparation time chosen by the seller (default 10 min), founder 13 Dec 2026.
+                from datetime import timedelta as _td
+                from django.utils import timezone as _tz
+                try:
+                    mins = int(request.data.get('prep_minutes') or 10)
+                except (TypeError, ValueError):
+                    mins = 10
+                mins = max(5, min(mins, 120))
+                order.prep_minutes = mins
+                order.ready_at = _tz.now() + _td(minutes=mins)
+
             if new_status != 'rejected':
                 order.status = new_status
                 order.save()
@@ -1123,3 +1135,32 @@ class BuyerDeliveryTrackingView(APIView):
             'updated_at': dp.location_updated_at.isoformat(),
             'dp_status': order.dp_status,
         })
+
+
+
+class AddPrepTimeView(APIView):
+    """POST /orders/<id>/prep-time/ {"add": 5}: the seller needs more time (one tap, no confirmation)."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_id):
+        from datetime import timedelta as _td
+        from django.utils import timezone as _tz
+        vendor = getattr(request.user, 'vendor', None) if request.user.user_type == 'vendor' else None
+        order = Order.objects.filter(id=order_id, vendor=vendor).first() if vendor else None
+        if order is None:
+            return Response({'error': 'Order not found'}, status=404)
+        if order.status not in ('accepted', 'preparing') or order.dp_status in ('picked_up', 'arrived_at_buyer', 'delivered'):
+            return Response({'error': 'This order is already picked up.'}, status=409)
+        try:
+            add = int(request.data.get('add') or 5)
+        except (TypeError, ValueError):
+            add = 5
+        add = max(1, min(add, 30))
+        from .eta import ready_at as _ready
+        base = max(_ready(order), _tz.now())
+        order.ready_at = base + _td(minutes=add)
+        order.prep_minutes = (order.prep_minutes or 10) + add
+        order.save(update_fields=['ready_at', 'prep_minutes', 'updated_at'])
+        from .eta import estimate
+        return Response({'ok': True, 'ready_at': order.ready_at.isoformat(), 'prep_minutes': order.prep_minutes,
+                         'eta': estimate(order)})

@@ -57,3 +57,22 @@ class InsightsTests(TestCase):
 
         buyer = APIClient(); buyer.force_authenticate(self.b1)
         self.assertEqual(buyer.get('/api/vendors/insights/').status_code, 403)
+
+
+class ComboProductTests(TestCase):
+    def test_combo_saved_and_shown(self):
+        owner = User.objects.create(full_name='O', phone_number='9861000001', user_type='vendor')
+        shop = Vendor.objects.create(user=owner, shop_name='Empire', category='restaurant', phone_number='9', address='x',
+                                     town='Kodur', status='approved', extra_categories=['bakery'])
+        c = APIClient(); c.force_authenticate(owner)
+        r = c.post('/api/vendors/products/add/', {
+            'name': 'Mini Majesty Combo', 'price': '399', 'category': 'Combos', 'subcategory': 'Chicken combos',
+            'food_type': 'non_veg', 'combo_items': '[{"name": "Leg Piece", "qty": 2}, {"name": "Wings", "qty": 3}, {"name": "  ", "qty": 1}]'},
+            format='multipart')
+        self.assertEqual(r.status_code, 201, r.data)
+        p = Product.objects.get(name='Mini Majesty Combo')
+        self.assertEqual(p.combo_items, [{'name': 'Leg Piece', 'qty': 2}, {'name': 'Wings', 'qty': 3}])
+        menu = APIClient().get(f'/api/vendors/{shop.id}/products/').data['products'][0]
+        self.assertEqual(len(menu['combo_items']), 2)
+        bad = c.post('/api/vendors/products/add/', {'name': 'X', 'price': '10', 'combo_items': '[{"name": "A", "qty": 500}]'}, format='multipart')
+        self.assertEqual(bad.status_code, 400)

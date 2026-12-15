@@ -40,7 +40,7 @@ class ProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
         fields = ['id', 'name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category',
-                  'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'image', 'image_url', 'variants', 'created_at',
+                  'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'combo_items', 'image', 'image_url', 'variants', 'created_at',
                   'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
 
@@ -191,8 +191,38 @@ class VendorRegisterSerializer(serializers.ModelSerializer):
 class AddProductSerializer(serializers.ModelSerializer):
     class Meta:
         model  = Product
-        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
+        fields = ['name', 'description', 'price', 'mrp', 'gst_percentage', 'gst_pricing_mode', 'category', 'is_available', 'is_veg', 'food_type', 'cuisine', 'customisations', 'combo_items', 'image', 'hsn_code', 'subcategory', 'is_returnable', 'is_cod', 'is_draft', 'delivery_time',
                   'barcode', 'brand', 'manufacturer', 'net_weight', 'ingredients', 'nutritional_info', 'allergen_info', 'expiry_date']
+
+    def validate_combo_items(self, value):
+        """Combo contents: up to 20 lines of {name, qty}. Blank lines are dropped."""
+        if value in (None, ''):
+            return []
+        if isinstance(value, str):
+            import json
+            try:
+                value = json.loads(value)
+            except ValueError:
+                raise serializers.ValidationError('Combo items are not valid.')
+        if not isinstance(value, list):
+            raise serializers.ValidationError('Combo items are not valid.')
+        out = []
+        for line in value:
+            if not isinstance(line, dict):
+                raise serializers.ValidationError('Combo items are not valid.')
+            name = ' '.join(str(line.get('name') or '').split())[:60]
+            if not name:
+                continue
+            try:
+                qty = int(line.get('qty') or 1)
+            except (TypeError, ValueError):
+                raise serializers.ValidationError(f'Quantity for "{name}" must be a number.')
+            if not 1 <= qty <= 99:
+                raise serializers.ValidationError(f'Quantity for "{name}" must be 1 to 99.')
+            out.append({'name': name, 'qty': qty})
+        if len(out) > 20:
+            raise serializers.ValidationError('A combo can have at most 20 items.')
+        return out
 
     def validate_customisations(self, value):
         from vendors.customisation import CustomisationError, clean_definition
