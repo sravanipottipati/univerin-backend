@@ -20,6 +20,7 @@ from rest_framework.response import Response
 from orders.models import Order
 from vendors.models import Vendor
 
+from .login_numbers import login_number_info
 from .auth import AdminPermission, audit
 from .models import ApprovalRequest, AuditLog, Town
 from .dashboard import FAILED_STATUSES, allowed_towns, money, town_q
@@ -129,6 +130,7 @@ class RestaurantDetailView(AdminView):
         data = row(v)
         data.update({
             'description': v.description or '', 'address': v.address, 'state_name': v.state,
+            'login_number': login_number_info(v, request.user),
             'owner_phone': v.user.phone_number, 'owner_email': v.user.email or '',
             'opening_time': v.opening_time, 'closing_time': v.closing_time, 'weekly_off': v.weekly_off,
             'delivery_type': v.get_delivery_type_display(), 'delivery_radius_km': v.delivery_radius,

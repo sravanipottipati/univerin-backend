@@ -113,6 +113,14 @@ def find_problems(now=None):
             title=f'{r.vendor.shop_name} wants Model {r.to_model} (now Model {r.from_model})',
             detail='Open the restaurant and approve or reject. It starts the next day.',
             town=r.vendor.town, entity='restaurant', entity_id=str(r.vendor_id))
+    # Sellers who lost their old SIM and need a new login number.
+    from users.models import LoginNumberChange
+    for c in LoginNumberChange.objects.filter(status='pending', user__vendor__isnull=False).select_related('user__vendor'):
+        shop = c.user.vendor
+        add(f'login_number:{c.id}', kind='documents', severity='warning',
+            title=f'{shop.shop_name} lost the old SIM and wants a new login number',
+            detail='Check the owner\'s documents, then open the restaurant to approve or reject.',
+            town=shop.town, entity='restaurant', entity_id=str(shop.id))
     # Live restaurants without an FSSAI certificate photo (old signup screen never sent it).
     for v in Vendor.objects.filter(status='approved').filter(Q(fssai_certificate='') | Q(fssai_certificate__isnull=True)):
         add(f'fssai_missing:{v.id}', kind='documents', severity='warning',

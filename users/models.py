@@ -109,6 +109,28 @@ class PasswordResetOTP(models.Model):
     def __str__(self):
         return f"{self.user.phone_number} - OTP: {self.otp}"
 
+# ─── LOGIN NUMBER CHANGE (users/phone_change.py) ──────────────────────────────
+
+class LoginNumberChange(models.Model):
+    """A restaurant changing its login number; kept as history."""
+    STATUSES = (('otp', 'Waiting for OTP'), ('pending', 'Waiting for approval'), ('done', 'Changed'),
+                ('rejected', 'Rejected'), ('withdrawn', 'Withdrawn'))
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='login_number_changes')
+    old_phone = models.CharField(max_length=10, blank=True)
+    new_phone = models.CharField(max_length=10)
+    old_lost = models.BooleanField(default=False)
+    status = models.CharField(max_length=10, choices=STATUSES, default='otp')
+    old_code = models.CharField(max_length=6, blank=True)
+    new_code = models.CharField(max_length=6, blank=True)
+    attempts = models.PositiveSmallIntegerField(default=0)
+    expires_at = models.DateTimeField()
+    started_by = models.CharField(max_length=120, blank=True, default='')   # admin, when the seller cannot log in
+    decided_by = models.CharField(max_length=120, blank=True, default='')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    reason = models.CharField(max_length=300, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
 # ─── ACCOUNT DELETION REQUEST TRACKING ────────────────────────────────────────
 
 class AccountDeletionRequest(models.Model):

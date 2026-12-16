@@ -6,6 +6,7 @@ from .views import (RegisterView, LoginView, firebase_otp_login, send_login_otp,
 from rest_framework_simplejwt.views import TokenRefreshView
 from .admin_views import admin_stats
 from . import admin_views
+from .phone_change_views import LoginNumberView
 
 urlpatterns = [
     # ─── AUTH ─────────────────────────────────────────────────────────────────
@@ -23,6 +24,7 @@ urlpatterns = [
     path('save-push-token/',                      save_push_token,                  name='save-push-token'),
     # ─── PROFILE ──────────────────────────────────────────────────────────────
     path('profile/',                             ProfileView.as_view(),            name='profile'),
+    path('login-number/',                        LoginNumberView.as_view(),        name='login-number'),
     path('profile/photo/',                       UploadProfilePhotoView.as_view(), name='profile-photo'),
     # ─── ADDRESSES ────────────────────────────────────────────────────────────
     path('addresses/',                           AddressListView.as_view(),        name='addresses'),

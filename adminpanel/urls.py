@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import model_requests, alerts, approvals, availability, coupons_admin, incentives, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import login_numbers, model_requests, alerts, approvals, availability, coupons_admin, incentives, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -62,6 +62,7 @@ urlpatterns = [
     path('refunds/<uuid:refund_id>/<str:action>/', orders_admin.RefundActionView.as_view()),
     path('settings/gst/', tax_settings.TaxSettingsView.as_view()),
     path('settings/refund-limits/', orders_admin.RefundLimitsView.as_view()),
+    path('restaurants/<uuid:vendor_id>/login-number/<str:action>/', login_numbers.LoginNumberActionView.as_view()),
     path('model-requests/', model_requests.ModelRequestsView.as_view()),
     path('model-requests/<int:request_id>/<str:action>/', model_requests.ModelRequestActionView.as_view()),
     path('restaurants/', restaurants.RestaurantsView.as_view()),
