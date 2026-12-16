@@ -9,7 +9,7 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
-from .models import LIFETIME_YEAR, CouponClaim, CouponRedemption, RestaurantCoupon
+from .models import LIFETIME_YEAR, CouponClaim, CouponRedemption, RestaurantCoupon, UniverinOffer
 from .service import (QR_PREFIX, CouponError, check, claim, find_claim, in_time_window, is_live, money, parse_amount,
                       policy, redeem, remaining, reverse)
 
@@ -65,7 +65,8 @@ def read_coupon(data, c=None):
     code = re.sub(r'[^A-Z0-9]', '', (data.get('code') or '').upper())
     if not 4 <= len(code) <= 20:
         raise CouponError('Coupon code: 4 to 20 letters or numbers.')
-    if RestaurantCoupon.objects.filter(code=code).exclude(pk=c.pk if c else None).exists():
+    if (RestaurantCoupon.objects.filter(code=code).exclude(pk=c.pk if c else None).exists()
+            or UniverinOffer.objects.filter(code=code).exists()):
         raise CouponError('This coupon code is already used. Choose another.')
     f['code'] = code
     f['description'] = (data.get('description') or '').strip()[:300]
@@ -329,7 +330,20 @@ class ShopOffersView(APIView):
             if left is not None and left <= 0:
                 continue
             out.append({**coupon_json(c), 'claimed': c.id in mine, 'remaining': left})
-        return Response({'offers': out})
+        return Response({'offers': out, 'univerin_offers': self.univerin_offers(request, vendor_id)})
+
+    @staticmethod
+    def univerin_offers(request, vendor_id):
+        """Offers UNIVERIN pays for; they work only with the new billing."""
+        from billing.config import billing_v2_enabled
+        from vendors.models import Vendor
+        from . import univerin
+        vendor = Vendor.objects.filter(pk=vendor_id).first() if billing_v2_enabled(request.user) else None
+        if not vendor:
+            return []
+        return [{'id': str(o.id), 'code': o.code, 'name': o.name, 'headline': univerin.headline(o),
+                 'ends_at': o.ends_at.isoformat(), 'lifetime': o.lifetime}
+                for o in univerin.live_for(vendor, request.user)]
 
 
 class ClaimView(APIView):

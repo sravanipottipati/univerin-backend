@@ -109,3 +109,64 @@ class CouponRedemption(models.Model):
     class Meta:
         ordering = ['-redeemed_at']
         indexes = [models.Index(fields=['vendor', 'redeemed_at']), models.Index(fields=['coupon', 'reversed_at'])]
+
+
+class UniverinOffer(models.Model):
+    """An offer UNIVERIN pays for (founder, point 13, 15 Dec 2026).
+
+    Made by the Super Admin on the admin website. The whole discount is
+    UNIVERIN's cost: the menu price, the restaurant's settlement and the rider's
+    pay stay exactly as they would be without it. It stops when its budget is used.
+    """
+    TYPES = (('percent', 'Percentage off'), ('flat', 'Fixed amount off'))
+    TARGETS = (('all', 'All restaurants'), ('towns', 'Towns'), ('restaurants', 'Chosen restaurants'),
+               ('categories', 'Food categories'), ('products', 'Chosen products'))
+    STATUSES = (('active', 'Active'), ('paused', 'Paused'), ('ended', 'Ended'))
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    name = models.CharField(max_length=80)
+    code = models.CharField(max_length=20, unique=True)
+    discount_type = models.CharField(max_length=8, choices=TYPES)
+    discount_value = _money()
+    max_discount = _money(null=True, blank=True)          # always set for a percentage
+    min_order = _money(default=Decimal('0'))              # food value before GST
+    target = models.CharField(max_length=12, choices=TARGETS, default='all')
+    towns = models.JSONField(default=list, blank=True)
+    categories = models.JSONField(default=list, blank=True)
+    vendors = models.ManyToManyField('vendors.Vendor', blank=True, related_name='univerin_offers')
+    products = models.ManyToManyField('vendors.Product', blank=True, related_name='univerin_offers')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    per_buyer_limit = models.PositiveIntegerField(default=1)
+    budget = _money()
+    status = models.CharField(max_length=10, choices=STATUSES, default='active')
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    @property
+    def lifetime(self):
+        return self.ends_at.year >= LIFETIME_YEAR
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['status', 'ends_at'])]
+
+    def __str__(self):
+        return f'{self.code} (UNIVERIN)'
+
+
+class UniverinOfferUse(models.Model):
+    """One order that used a UNIVERIN offer. A cancelled order gives the money back."""
+    offer = models.ForeignKey(UniverinOffer, on_delete=models.PROTECT, related_name='uses')
+    order = models.OneToOneField('orders.Order', on_delete=models.PROTECT, related_name='univerin_offer_use')
+    buyer = models.ForeignKey('users.User', on_delete=models.PROTECT, related_name='univerin_offer_uses')
+    food_value = _money()
+    discount = _money()
+    used_at = models.DateTimeField(auto_now_add=True)
+    released_at = models.DateTimeField(null=True, blank=True)
+    release_reason = models.CharField(max_length=300, blank=True, default='')
+
+    class Meta:
+        ordering = ['-used_at']
+        indexes = [models.Index(fields=['offer', 'released_at']), models.Index(fields=['buyer', 'offer'])]

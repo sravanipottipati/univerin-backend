@@ -38,18 +38,23 @@ def checkout_quote(request):
 
     # Restaurant coupons (12 Dec 2026): the chosen one, or the best one when
     # the buyer has not chosen ('auto'); '' means the buyer removed it.
+    from offers import univerin
     from offers.online import best, online_coupons
     from offers.views import headline
     food = result['billing']['food_value']
     wanted = data.get('coupon_code')
-    code = best(vendor, request.user, food) if wanted in (None, 'auto') else (wanted or '').strip()
+    code = best(vendor, request.user, food, result['items']) if wanted in (None, 'auto') else (wanted or '').strip()
     coupon_error = None
     if code:
         try:
             result = checkout_v2(*args, buyer=request.user, coupon_code=code)
         except (ValueError, TypeError, ArithmeticError) as exc:
             coupon_error = str(exc)
-    available = [{'code': c.code, 'name': c.name, 'headline': headline(c)} for c in online_coupons(vendor, request.user)]
+    available = [{'code': c.code, 'name': c.name, 'headline': headline(c), 'paid_by': 'restaurant'}
+                 for c in online_coupons(vendor, request.user)]
+    # UNIVERIN's own offers (point 13): only those that fit something in this cart.
+    available += [{'code': o.code, 'name': o.name, 'headline': univerin.headline(o), 'paid_by': 'univerin'}
+                  for o in univerin.live_for(vendor, request.user) if univerin.eligible_value(o, result['items']) > 0]
 
     return Response({
         'enabled': True,

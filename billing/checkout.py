@@ -68,16 +68,23 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
     # Restaurant coupon on an online order (founder's addendum A, 12 Dec 2026).
     coupon_info = None
     if coupon_code:
+        from offers import univerin
         from offers.online import resolve
         from offers.service import CouponError
+        from offers.views import headline
         from .engine import Discounts
+        # One offer per order: UNIVERIN's own (point 13, UNIVERIN pays) or the restaurant's.
+        ours = univerin.find(coupon_code)
         try:
-            c, rest, uni = resolve(vendor, buyer, coupon_code, breakdown.food_value)
+            if ours:
+                c, rest, uni = ours, Decimal('0.00'), univerin.check(ours, vendor, buyer, breakdown.food_value, order_items)
+                headline = univerin.headline
+            else:
+                c, rest, uni = resolve(vendor, buyer, coupon_code, breakdown.food_value)
         except CouponError as exc:
             raise ValueError(str(exc))
         breakdown = calculate(lines, distance, rules, Discounts(restaurant_funded=rest, univerin_funded=uni))
-        from offers.views import headline
-        coupon_info = {'id': str(c.id), 'code': c.code, 'name': c.name, 'headline': headline(c),
+        coupon_info = {'id': str(c.id), 'paid_by': 'univerin' if ours else 'restaurant', 'code': c.code, 'name': c.name, 'headline': headline(c),
                        'restaurant_funded': str(rest), 'univerin_funded': str(uni),
                        'discount': str(rest + uni), 'food_value': str(breakdown.food_value)}
     total = breakdown.customer_total

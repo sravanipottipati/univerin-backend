@@ -60,8 +60,9 @@ def resolve(vendor, buyer, code, food_value):
     return c, rest, uni
 
 
-def best(vendor, buyer, food_value):
-    """The coupon giving the biggest discount right now, or None."""
+def best(vendor, buyer, food_value, items=None):
+    """Code of the offer giving the biggest discount right now, or None.
+    One offer per order: the restaurant's or UNIVERIN's. On a tie, the restaurant's."""
     top = None
     for c in online_coupons(vendor, buyer):
         try:
@@ -70,12 +71,21 @@ def best(vendor, buyer, food_value):
             continue
         if d > 0 and (top is None or d > top[1]):
             top = (c, d)
+    if items:
+        from . import univerin
+        ours = univerin.best(vendor, buyer, food_value, items)
+        if ours and (top is None or ours[1] > top[1]):
+            top = ours
     return top[0].code if top else None
 
 
 def record_for_order(order, info):
     """Save the coupon use for a new order (once). The buyer already saw and
     accepted this price, so it is recorded even if the last coupon went meanwhile."""
+    if info.get('paid_by') == 'univerin':
+        from . import univerin
+        univerin.record_for_order(order, info)
+        return
     if CouponRedemption.objects.filter(order=order, reversed_at__isnull=True).exists():
         return
     c = RestaurantCoupon.objects.filter(id=info.get('id')).first()
@@ -93,6 +103,8 @@ def record_for_order(order, info):
 
 def release_for_order(order, reason='Order cancelled'):
     """Order cancelled or rejected: the coupon use no longer counts."""
+    from . import univerin
+    univerin.release_for_order(order, reason)
     for r in CouponRedemption.objects.filter(order=order, reversed_at__isnull=True):
         r.reversed_at, r.reversed_by, r.reverse_reason = timezone.now(), 'System', reason
         r.save(update_fields=['reversed_at', 'reversed_by', 'reverse_reason'])

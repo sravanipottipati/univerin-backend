@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import login_numbers, model_requests, alerts, approvals, availability, coupons_admin, incentives, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import univerin_offers, login_numbers, model_requests, alerts, approvals, availability, coupons_admin, incentives, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -53,6 +53,12 @@ urlpatterns = [
     path('coupons/', coupons_admin.CouponsAdminView.as_view()),
     path('coupons/<uuid:coupon_id>/<str:action>/', coupons_admin.CouponAdminActionView.as_view()),
     path('coupon-redemptions/<int:redemption_id>/reverse/', coupons_admin.CouponRedemptionReverseView.as_view()),
+    path('univerin-offers/', univerin_offers.UniverinOffersView.as_view()),
+    path('univerin-offers/options/', univerin_offers.OfferOptionsView.as_view()),
+    path('univerin-offers/products/', univerin_offers.OfferProductsView.as_view()),
+    path('univerin-offers/preview/', univerin_offers.OfferPreviewView.as_view()),
+    path('univerin-offers/<uuid:offer_id>/', univerin_offers.UniverinOfferView.as_view()),
+    path('univerin-offers/<uuid:offer_id>/<str:action>/', univerin_offers.OfferActionView.as_view()),
     path('settings/coupons/', coupons_admin.CouponPolicyView.as_view()),
     path('partner-availability/', availability.PartnerAvailabilityView.as_view()),
     path('partners/<uuid:partner_id>/earnings/', incentives.PartnerEarningsView.as_view()),

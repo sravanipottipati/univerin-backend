@@ -73,13 +73,14 @@ def order_money(o):
                 'margin': (b.remaining_margin - b.margin_gst) if model_a else D0,
                 'allocation': b.delivery_allocation if model_a else D0,
                 'contribution': b.delivery_contribution,
+                'offers': b.univerin_discount,
                 'model': 'A' if model_a else 'B'}
     commission = o.commission_amount or D0
     return {'gmv': o.total_amount, 'food': o.subtotal or D0, 'commission': commission, 'platform_fee': o.platform_fee or D0,
             'gst': (o.gst_on_platform or D0) + (o.gst_on_delivery or D0) + commission * GST18,
             'delivery_fees': o.delivery_fee or D0,
             'restaurant_payable': (o.subtotal or D0) - commission - commission * GST18 - (o.tcs_amount or D0),
-            'partner': None, 'margin': D0, 'allocation': D0, 'contribution': D0, 'model': 'B'}
+            'partner': None, 'margin': D0, 'allocation': D0, 'contribution': D0, 'offers': D0, 'model': 'B'}
 
 
 class ReportView(AdminView):
@@ -247,7 +248,7 @@ class ReportView(AdminView):
             n += 1
             t = by_town[(o.vendor.town or '').strip().title()]
             t['orders'] += 1
-            for k in ('gmv', 'commission', 'margin', 'allocation', 'contribution', 'platform_fee', 'gst', 'delivery_fees', 'restaurant_payable'):
+            for k in ('gmv', 'commission', 'margin', 'allocation', 'contribution', 'platform_fee', 'gst', 'delivery_fees', 'restaurant_payable', 'offers'):
                 tot[k] += m[k]
                 t[k] += m[k]
         paid = RefundDecision.objects.filter(stage='paid', paid_at__range=(start, end)).select_related('refund__order__vendor')
@@ -281,9 +282,11 @@ class ReportView(AdminView):
             'gst_collected': money(tot['gst']), 'restaurant_payable': money(tot['restaurant_payable']),
             'delivery_fees_collected': money(tot['delivery_fees']), 'refunds_paid': money(refunds),
             'revenue_after_refunds': money(revenue - refunds),
+            # Discounts UNIVERIN paid for (point 13).
+            'univerin_offers': money(tot['offers']), 'revenue_after_offers_refunds': money(revenue - tot['offers'] - refunds),
         }, 'table': table,
             'note': 'GMV is what buyers paid; it is not UNIVERIN income. Restaurant payable and GST collected are owed to others. '
-                    'Payment-gateway charges, rider pay, promotions and operating expenses are not recorded yet, '
+                    'Payment-gateway charges, rider pay and operating expenses are not recorded yet, '
                     'so contribution margin comes with the finance phase.'}
 
 
