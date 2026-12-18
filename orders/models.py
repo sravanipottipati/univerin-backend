@@ -89,6 +89,9 @@ class Order(models.Model):
     payment_status        = models.CharField(max_length=20, default='pending')
     razorpay_order_id     = models.CharField(max_length=100, blank=True, null=True)
     razorpay_payment_id   = models.CharField(max_length=100, blank=True, null=True)
+    # Set only when this order came from a multi-shop payment. Empty = a normal order.
+    multi_checkout        = models.ForeignKey('orders.MultiShopCheckout', on_delete=models.PROTECT,
+                                              null=True, blank=True, related_name='orders')
     created_at       = models.DateTimeField(auto_now_add=True)
     updated_at       = models.DateTimeField(auto_now=True)
     # When each stage happened (Dec 2026), for real preparation and delivery times.
@@ -137,6 +140,12 @@ class Order(models.Model):
                     client_request_id__isnull=False,
                 ),
                 name='unique_buyer_cod_request_id',
+            ),
+            # A multi-shop payment can never create two orders for the same shop.
+            models.UniqueConstraint(
+                fields=['multi_checkout', 'vendor'],
+                condition=models.Q(multi_checkout__isnull=False),
+                name='unique_order_per_shop_in_multi_checkout',
             ),
         ]
 
@@ -546,3 +555,44 @@ class RazorpayCheckout(models.Model):
 
     def __str__(self):
         return f"Razorpay checkout {self.razorpay_order_id or self.id}"
+
+
+class MultiShopCheckout(models.Model):
+    """The parent of a multi-shop payment: one buyer, one address, one online payment,
+    and one separate order per shop (Order.multi_checkout).
+
+    The platform fee is charged once, so it is kept here and not on the shops' orders.
+    """
+
+    STATUS_CHOICES = (
+        ("created", "Created"),
+        ("confirmed", "Confirmed"),
+    )
+
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    buyer = models.ForeignKey(User, on_delete=models.PROTECT, related_name="multi_shop_checkouts")
+    # Sent by the app, so a repeated tap finds the same checkout.
+    client_request_id = models.UUIDField()
+    delivery_address = models.TextField()
+    delivery_latitude = models.FloatField()
+    delivery_longitude = models.FloatField()
+    receiver_phone = models.CharField(max_length=10, blank=True, default="")
+    amount_paise = models.PositiveBigIntegerField()      # everything the buyer pays
+    platform_fee = models.DecimalField(max_digits=6, decimal_places=2)
+    platform_gst = models.DecimalField(max_digits=6, decimal_places=2)
+    snapshot = models.JSONField()                        # each shop's items and full price breakdown
+    razorpay_order_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
+    razorpay_payment_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
+    # The payment only. How each order is going is read from the orders themselves.
+    status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="created")
+    created_at = models.DateTimeField(auto_now_add=True)
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        constraints = [
+            models.UniqueConstraint(fields=["buyer", "client_request_id"],
+                                    name="unique_buyer_multi_shop_request"),
+        ]
+
+    def __str__(self):
+        return f"Multi-shop checkout {self.razorpay_order_id or self.id}"

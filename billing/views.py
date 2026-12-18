@@ -67,6 +67,26 @@ def checkout_quote(request):
     })
 
 
+@api_view(['POST'])
+@permission_classes([IsAuthenticated])
+def multi_shop_quote(request):
+    """POST {shops: [{vendor_id, items, coupon_code?}], delivery_latitude, delivery_longitude}.
+
+    Price check for a cart with many shops (multi-shop cart, step 1). Returns
+    {"enabled": false} while it is switched off. It saves nothing.
+    """
+    from .multi_shop import MultiShopError, buyer_view, max_shops, multi_shop_enabled, price_shops
+    if not multi_shop_enabled(request.user):
+        return Response({'enabled': False})
+    data = request.data
+    try:
+        priced = price_shops(data.get('shops'), data.get('delivery_latitude'),
+                             data.get('delivery_longitude'), request.user)
+    except MultiShopError as exc:
+        return Response({'enabled': True, 'max_shops': max_shops(), 'error': str(exc)}, status=400)
+    return Response({'enabled': True, 'max_shops': max_shops(), **buyer_view(priced)})
+
+
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
 def my_agreement(request):

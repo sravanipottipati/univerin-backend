@@ -335,3 +335,11 @@ AUTO_CANCEL_UNACCEPTED_MINUTES = int(os.environ.get('AUTO_CANCEL_UNACCEPTED_MINU
 
 # Cash on Delivery is off: online payment only (founder, 17 Dec 2026).
 COD_ENABLED = os.environ.get('COD_ENABLED', 'False') == 'True'
+
+# Multi-shop cart (founder, 17 Dec 2026): food from many shops, one payment. Off until
+# every step is ready. It also needs the new billing to be on for the buyer.
+MULTI_SHOP_CART_ENABLED = os.environ.get('MULTI_SHOP_CART_ENABLED', 'False') == 'True'
+# Try it on a few buyers first, comma-separated like BILLING_V2_TEST_PHONES.
+MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TEST_PHONES', '').split(',') if p.strip())
+# The most shops in one payment.
+MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
