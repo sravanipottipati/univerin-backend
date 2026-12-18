@@ -7,6 +7,7 @@ from rest_framework import status as http_status
 from django.utils import timezone
 from django.db import transaction
 
+from . import batching
 from .models import Order, DeliveryOffer
 from .receiver_phone import contact_phone
 from .views import create_notification
@@ -101,6 +102,11 @@ class DPAvailableOrdersView(APIView):
             **__import__('orders.eta', fromlist=['route_for_partner']).route_for_partner(offer.order, request.user),
             'payment_mode': offer.order.payment_mode,
             'created_at': offer.order.created_at.isoformat(),
+            # For a partner already on a delivery: what this order adds.
+            'offer_kind': offer.kind,
+            'extra_km': offer.extra_km and str(offer.extra_km),
+            'extra_minutes': offer.extra_minutes,
+            'expires_in': max(0, int((offer.expires_at - timezone.now()).total_seconds())),
         } for offer in offers]
 
         return Response(data, status=http_status.HTTP_200_OK)
@@ -207,23 +213,12 @@ class DPOrderAcceptView(APIView):
                     status=http_status.HTTP_409_CONFLICT
                 )
 
-            active_delivery_exists = Order.objects.filter(
-                delivery_partner=request.user,
-                dp_status__in=[
-                    'accepted',
-                    'arrived_at_shop',
-                    'picked_up',
-                    'arrived_at_buyer',
-                ],
-            ).exclude(
-                status__in=['cancelled', 'rejected', 'delivered']
-            ).exists()
-
-            if active_delivery_exists:
-                return Response(
-                    {'error': 'Complete your current delivery before accepting another order'},
-                    status=http_status.HTTP_409_CONFLICT
-                )
+            # One order at a time, unless this one may be added (orders/batching.py).
+            current = batching.active_orders(request.user)
+            if current:
+                refused = batching.may_accept(dp, current, order, offer)
+                if refused:
+                    return Response({'error': refused}, status=http_status.HTTP_409_CONFLICT)
 
             order.delivery_partner = request.user
             order.dp_status = 'accepted'
@@ -513,46 +508,60 @@ class DPMyActiveOrderView(APIView):
         if not _is_dp(request):
             return Response({'error': 'Not a delivery partner account'}, status=http_status.HTTP_403_FORBIDDEN)
 
-        order = Order.objects.filter(
-            delivery_partner=request.user,
-        ).exclude(dp_status__in=['delivered', 'unassigned']).exclude(status__in=['cancelled', 'rejected']).first()
-
-        if not order:
+        orders, plan = batching.plan_for(request.user)
+        if not orders:
             return Response(None, status=http_status.HTTP_200_OK)
 
-        return Response({
-            'id': str(order.id),
-            'order_number': order.order_number,
-            'shop_name': order.vendor.shop_name,
-            'shop_address': order.vendor.address,
-            'shop_latitude': order.vendor.latitude,
-            'shop_longitude': order.vendor.longitude,
-            'delivery_address': order.delivery_address,
-            'delivery_latitude': order.delivery_latitude,
-            'delivery_longitude': order.delivery_longitude,
-            'customer_name': order.buyer.full_name if order.buyer_id else '',
-            'contact_phone': contact_phone(order),
-            'is_receiver_phone': bool(order.receiver_phone),
-            'items': [
-                {
-                    'product_name': (
-                        f"{item.product.name} ({item.variant.name})"
-                        if item.variant else item.product.name
-                    ),
-                    'quantity': item.quantity,
-                    'price': str(item.price),
-                    'combo': getattr(item.product, 'combo_items', None) or [],
-                    'prep_minutes': item.product.prep_minutes,
-                }
-                for item in order.items.select_related('product', 'variant').all()
-            ],
-            'dp_status': order.dp_status,
-            'total_amount': str(order.total_amount),
-            'delivery_fee': str(order.delivery_fee),
-            **partner_pay(order),
-            **__import__('orders.eta', fromlist=['route_for_partner']).route_for_partner(order, request.user),
-            'payment_mode': order.payment_mode,
-        }, status=http_status.HTTP_200_OK)
+        # ?all=1: every order this partner carries, and the stops in the best order.
+        if request.query_params.get('all'):
+            stops = batching.stops_json(plan)
+            return Response({
+                'orders': [active_order_json(o, request.user) for o in orders],
+                'stops': stops,
+                'total_km': round(plan.km, 1),
+                'total_minutes': int(round(plan.minutes)),
+            }, status=http_status.HTTP_200_OK)
+
+        # Apps that show one order get the one with the next stop.
+        return Response(active_order_json(plan.stops[0]['job'].order, request.user), status=http_status.HTTP_200_OK)
+
+
+def active_order_json(order, user):
+    return {
+        'id': str(order.id),
+        'order_number': order.order_number,
+        'shop_name': order.vendor.shop_name,
+        'shop_address': order.vendor.address,
+        'shop_latitude': order.vendor.latitude,
+        'shop_longitude': order.vendor.longitude,
+        'delivery_address': order.delivery_address,
+        'delivery_latitude': order.delivery_latitude,
+        'delivery_longitude': order.delivery_longitude,
+        'customer_name': order.buyer.full_name if order.buyer_id else '',
+        'contact_phone': contact_phone(order),
+        'is_receiver_phone': bool(order.receiver_phone),
+        'items': [
+            {
+                'product_name': (
+                    f"{item.product.name} ({item.variant.name})"
+                    if item.variant else item.product.name
+                ),
+                'quantity': item.quantity,
+                'price': str(item.price),
+                'combo': getattr(item.product, 'combo_items', None) or [],
+                'prep_minutes': item.product.prep_minutes,
+            }
+            for item in order.items.select_related('product', 'variant').all()
+        ],
+        'dp_status': order.dp_status,
+        'total_amount': str(order.total_amount),
+        'delivery_fee': str(order.delivery_fee),
+        **partner_pay(order),
+        **__import__('orders.eta', fromlist=['route_for_partner']).route_for_partner(order, user),
+        'payment_mode': order.payment_mode,
+    }
+
+
 class DPEarningsView(APIView):
     """
     GET /dp/earnings/

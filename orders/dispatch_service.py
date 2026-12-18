@@ -1,9 +1,11 @@
 from datetime import timedelta
 
+from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
 from delivery_partner.matching import find_nearby_delivery_partners
+from orders import batching
 from orders.models import Order, DeliveryOffer
 
 
@@ -66,12 +68,26 @@ def create_next_delivery_offer(order_id):
             and dp.user_id not in blocked_ids
         ]
 
-        for dp, distance_km in new_candidates + expired_candidates:
+        # Partners already on a delivery who can add this order (off unless switched on).
+        busy = batching.busy_candidates(order)
+        on_route = [c for c in busy if c[1]["kind"] == "same_route"]
+        others = [c for c in busy if c[1]["kind"] != "same_route"]
+        free = [(dp, None) for dp, _ in new_candidates]
+        if settings.MULTI_DELIVERY_SAME_ROUTE_FIRST:
+            asked = on_route + free
+        else:
+            asked = free + on_route
+        asked += others + [(dp, None) for dp, _ in expired_candidates]
+
+        for dp, extra in asked:
             offer = DeliveryOffer.objects.create(
                 order=order,
                 delivery_partner=dp.user,
                 status="pending",
-                expires_at=timezone.now() + timedelta(seconds=30),
+                expires_at=timezone.now() + timedelta(
+                    seconds=batching.BUSY_OFFER_SECONDS if extra else 30
+                ),
+                **(extra or {}),
             )
 
             order.dp_status = "offered"
@@ -85,9 +101,17 @@ def create_next_delivery_offer(order_id):
             notification = Notification.objects.create(
                 user=dp.user,
                 type="delivery_offer",
-                title="New Delivery Request",
+                title=(
+                    "One more order on your way"
+                    if extra and extra["kind"] == "same_route"
+                    else "Another order is waiting" if extra
+                    else "New Delivery Request"
+                ),
                 message=(
-                    "A new delivery request is available. "
+                    f"{order.vendor.shop_name}: only {extra['extra_km']} km more. "
+                    "Stop safely before you open UNIVERIN."
+                    if extra
+                    else "A new delivery request is available. "
                     "Open UNIVERIN to review it."
                 ),
                 order=order,

@@ -165,7 +165,9 @@ class DPLocationUpdateView(APIView):
         dp.current_latitude = latitude
         dp.current_longitude = longitude
         dp.location_updated_at = timezone.now()
-        dp.save(update_fields=['current_latitude', 'current_longitude', 'location_updated_at'])
+        # Older apps can show only one order, so they are never offered a second one.
+        dp.carries_many = request.data.get('many_orders') is True
+        dp.save(update_fields=['current_latitude', 'current_longitude', 'location_updated_at', 'carries_many'])
 
         return Response({'message': 'Location updated'}, status=status.HTTP_200_OK)
 

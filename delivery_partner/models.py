@@ -53,6 +53,8 @@ class DeliveryPartner(models.Model):
     current_latitude = models.FloatField(null=True, blank=True)
     current_longitude = models.FloatField(null=True, blank=True)
     location_updated_at = models.DateTimeField(null=True, blank=True)
+    # The partner's app can show more than one order (sent with the location, from 1.0.5 on).
+    carries_many = models.BooleanField(default=False)
 
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

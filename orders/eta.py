@@ -66,6 +66,8 @@ def estimate(order, now=None):
         return None
     ride = shop_to_buyer_km(order)
     ride_min = (ride or 2) * MIN_PER_KM
+    from .batching import shared_ride
+    shared = shared_ride(order, now)      # the partner also carries another order
     if order.status == 'dispatched' or order.dp_status in ('picked_up', 'arrived_at_buyer'):
         lat, lng = partner_location(order.delivery_partner)
         left = _km(lat, lng, order.delivery_latitude, order.delivery_longitude)
@@ -79,7 +81,10 @@ def estimate(order, now=None):
             if to_shop is not None:
                 leave = max(leave, now + timedelta(minutes=to_shop * MIN_PER_KM))
         eta = leave + timedelta(minutes=ride_min + HANDOVER_MIN)
-    return {'eta_at': eta.isoformat(), 'eta_minutes': minutes_until(eta, now),
+    if shared:
+        eta = now + timedelta(minutes=shared[0])
+    return {'stops_before': shared[1] if shared else 0,
+            'eta_at': eta.isoformat(), 'eta_minutes': minutes_until(eta, now),
             'ready_at': ready and ready.isoformat(), 'ready_in_minutes': ready and minutes_until(ready, now)}
 
 

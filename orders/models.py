@@ -397,6 +397,12 @@ class DeliveryOffer(models.Model):
         default='pending',
     )
 
+    # Why a partner who is already on a delivery was asked (orders/batching.py).
+    kind = models.CharField(max_length=10, default='normal', choices=(
+        ('normal', 'Free partner'), ('same_route', 'On the same route'), ('any_route', 'Nobody else took it')))
+    extra_km = models.DecimalField(max_digits=5, decimal_places=1, null=True, blank=True)
+    extra_minutes = models.PositiveSmallIntegerField(null=True, blank=True)
+
     offered_at = models.DateTimeField(auto_now_add=True)
     expires_at = models.DateTimeField()
     responded_at = models.DateTimeField(null=True, blank=True)
