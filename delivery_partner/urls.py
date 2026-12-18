@@ -1,6 +1,6 @@
 from django.urls import path
 from . import views
-from orders import dp_views as order_dp_views
+from orders import dp_views as order_dp_views, partner_help
 
 urlpatterns = [
     path("dp/onboarding/vehicle/",   views.DPOnboardingVehicleView.as_view()),
@@ -18,5 +18,7 @@ urlpatterns = [
     path("dp/orders/<uuid:order_id>/accept/",           order_dp_views.DPOrderAcceptView.as_view()),
     path("dp/orders/<uuid:order_id>/reject/",           order_dp_views.DPOrderRejectView.as_view()),
     path("dp/orders/<uuid:order_id>/status/",           order_dp_views.DPOrderStatusUpdateView.as_view()),
+    path("dp/orders/<uuid:order_id>/problem/",          partner_help.DPProblemView.as_view()),
+    path("dp/orders/<uuid:order_id>/message/",          partner_help.DPMessageView.as_view()),
     path("dp/orders/<uuid:order_id>/verify-delivery-otp/", order_dp_views.DPVerifyDeliveryOTPView.as_view()),
 ]

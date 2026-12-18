@@ -8,6 +8,7 @@ from django.utils import timezone
 from django.db import transaction
 
 from . import batching
+from .partner_help import waiting_since
 from .models import Order, DeliveryOffer
 from .receiver_phone import contact_phone
 from .views import create_notification
@@ -559,6 +560,7 @@ def active_order_json(order, user):
         **partner_pay(order),
         **__import__('orders.eta', fromlist=['route_for_partner']).route_for_partner(order, user),
         'payment_mode': order.payment_mode,
+        'customer_waiting_since': (lambda at: at and at.isoformat())(waiting_since(order)),
     }
 
 

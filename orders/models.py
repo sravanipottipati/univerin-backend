@@ -210,6 +210,7 @@ class Notification(models.Model):
         ('demand',           'High demand nearby'),
         ('agreement',        'Agreement update'),
         ('food_ready',       'Food Ready'),
+        ('order_update',     'Delivery update'),
     )
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -606,3 +607,19 @@ class MultiShopCheckout(models.Model):
 
     def __str__(self):
         return f"Multi-shop checkout {self.razorpay_order_id or self.id}"
+
+
+class DeliveryProblem(models.Model):
+    """A problem a delivery partner reported during a delivery (orders/partner_help.py)."""
+    KINDS = (('shop_late', 'Food is not ready'), ('customer_no_answer', 'Customer does not answer'),
+             ('breakdown', 'Vehicle broke down'), ('other', 'Other problem'))
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='delivery_problems')
+    partner = models.ForeignKey(User, on_delete=models.CASCADE, related_name='delivery_problems')
+    kind = models.CharField(max_length=20, choices=KINDS)
+    stage = models.CharField(max_length=20, blank=True, default='')   # dp_status at that moment
+    note = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+        indexes = [models.Index(fields=['order', 'kind'])]

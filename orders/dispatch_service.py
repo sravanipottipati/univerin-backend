@@ -6,7 +6,7 @@ from django.utils import timezone
 
 from delivery_partner.matching import find_nearby_delivery_partners
 from orders import batching
-from orders.models import Order, DeliveryOffer
+from orders.models import DeliveryOffer, DeliveryProblem, Order
 
 
 def create_next_delivery_offer(order_id):
@@ -204,6 +204,19 @@ def expire_due_delivery_offers():
     return expired_count
 
 
+def _orders_after_breakdown(cutoff):
+    """Older orders that need a new partner because the first one's vehicle broke down."""
+    return list(
+        DeliveryProblem.objects.filter(
+            kind="breakdown",
+            created_at__gte=cutoff,
+            order__status__in=["accepted", "preparing"],
+            order__dp_status="unassigned",
+            order__delivery_partner__isnull=True,
+        ).values_list("order_id", flat=True).distinct().order_by("order_id")
+    )
+
+
 def retry_recent_unassigned_orders(max_age_minutes=30):
     """
     Retry dispatch for recently created, unassigned orders.
@@ -223,6 +236,8 @@ def retry_recent_unassigned_orders(max_age_minutes=30):
         .order_by("created_at")
         .values_list("id", flat=True)
     )
+
+    order_ids += [i for i in _orders_after_breakdown(cutoff) if i not in order_ids]
 
     created_count = 0
 

@@ -46,6 +46,22 @@ def find_problems(now=None):
             detail=f'{o.vendor.shop_name}. Assign a partner from the order page.',
             town=o.vendor.town, entity='order', entity_id=str(o.id))
 
+    # Problems a delivery partner reported, while the order is still with them.
+    from orders.batching import ACTIVE
+    from orders.models import DeliveryProblem
+    WHAT = {'customer_no_answer': ('The customer does not answer', 'Call the customer, then tell the partner what to do.'),
+            'breakdown': ('Vehicle broke down, the food is with the partner', 'Call the partner and arrange the delivery.'),
+            'other': ('The partner needs help', 'Call the partner.')}
+    for p in (DeliveryProblem.objects.filter(kind__in=WHAT, created_at__gte=now - timedelta(hours=12), order__dp_status__in=ACTIVE)
+              .exclude(order__status__in=('cancelled', 'rejected', 'delivered')).select_related('order__vendor', 'partner')):
+        if p.partner_id != p.order.delivery_partner_id:
+            continue
+        title, todo = WHAT[p.kind]
+        add(f'partner_problem:{p.order_id}:{p.kind}', kind='partner_problem', severity='warning' if p.kind == 'other' else 'critical',
+            title=f'#{p.order.order_number}: {title}',
+            detail=f'{p.partner.full_name}, {p.partner.phone_number}. {todo}' + (f' Note: {p.note}' if p.note else ''),
+            town=p.order.vendor.town, entity='order', entity_id=str(p.order_id))
+
     # Late deliveries.
     for o in recent.filter(status__in=('accepted', 'preparing', 'dispatched'), created_at__lte=now - timedelta(minutes=60)):
         mins = int((now - o.created_at).total_seconds() // 60)
