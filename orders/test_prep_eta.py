@@ -60,6 +60,13 @@ class PrepEtaTests(TestCase):
         self.order.refresh_from_db()
         r = route_for_partner(self.order, dpu)
         self.assertEqual((r['to_shop_km'], r['shop_to_buyer_km']), (5.6, 2.2))
+        self.assertGreater(r['to_customer_km'], 0)
+        # After pickup the distance left follows the partner, not the shop.
+        DeliveryPartner.objects.filter(user=dpu).update(current_latitude=self.order.delivery_latitude, current_longitude=self.order.delivery_longitude)
+        self.assertEqual(route_for_partner(self.order, User.objects.get(pk=dpu.pk))['to_customer_km'], 0.0)
+        DeliveryPartner.objects.filter(user=dpu).update(current_latitude=None)
+        self.assertIsNone(route_for_partner(self.order, User.objects.get(pk=dpu.pk))['to_customer_km'])
+        DeliveryPartner.objects.filter(user=dpu).update(current_latitude=13.95, current_longitude=79.0)
         self.assertTrue(4 <= r['ready_in_minutes'] <= 5)
         e = estimate(self.order)                                      # partner needs ~17 min to reach the shop
         self.assertTrue(26 <= e['eta_minutes'] <= 28, e)

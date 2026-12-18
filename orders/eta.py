@@ -86,5 +86,8 @@ def estimate(order, now=None):
 def route_for_partner(order, user):
     """Distances and ready time shown to a delivery partner."""
     ready = ready_at(order) if order.status in ('accepted', 'preparing') else None
+    lat, lng = partner_location(user)
     return {'to_shop_km': partner_to_shop_km(order, user), 'shop_to_buyer_km': shop_to_buyer_km(order),
+            # After pickup the app shows this: how far the partner still has to go.
+            'to_customer_km': _km(lat, lng, order.delivery_latitude, order.delivery_longitude),
             'ready_in_minutes': ready and minutes_until(ready)}
