@@ -4,6 +4,7 @@ from django.conf import settings
 from django.db import transaction
 from django.utils import timezone
 
+from delivery_partner.assistant import allows
 from delivery_partner.matching import find_nearby_delivery_partners
 from orders import batching
 from orders.models import DeliveryOffer, DeliveryProblem, Order
@@ -78,6 +79,9 @@ def create_next_delivery_offer(order_id):
         else:
             asked = free + on_route
         asked += others + [(dp, None) for dp, _ in expired_candidates]
+
+        # Going home mode: only orders that take the partner nearer to home.
+        asked = [c for c in asked if allows(c[0], order)]
 
         for dp, extra in asked:
             offer = DeliveryOffer.objects.create(

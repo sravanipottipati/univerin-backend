@@ -116,6 +116,10 @@ def erase_delivery_partner_personal_data(user):
     partner.is_online = False
     partner.current_latitude = None
     partner.current_longitude = None
+    partner.home_latitude = None
+    partner.home_longitude = None
+    partner.going_home_until = None
+    partner.sos_calls.all().delete()
     partner.location_updated_at = None
     partner.status = "rejected"
 

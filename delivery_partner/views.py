@@ -109,7 +109,9 @@ class DPDutyToggleView(APIView):
 
         is_online = request.data.get('is_online', False)
         dp.is_online = bool(is_online)
-        dp.save(update_fields=['is_online', 'updated_at'])
+        if not dp.is_online:
+            dp.going_home_until = None     # going home ends with the working day
+        dp.save(update_fields=['is_online', 'going_home_until', 'updated_at'])
         # Going offline stops NEW offers; a delivery in progress must still be finished.
         from delivery_partner.availability import active_delivery_count
         active = active_delivery_count(request.user) if not dp.is_online else 0

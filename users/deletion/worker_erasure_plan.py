@@ -100,6 +100,7 @@ def build_delivery_partner_erasure_plan(user):
         "has_location_data": (
             partner.current_latitude is not None
             or partner.current_longitude is not None
+            or partner.home_latitude is not None
         ),
         "eligible_for_erasure_review": not any([
             user.deliveries.exists(),

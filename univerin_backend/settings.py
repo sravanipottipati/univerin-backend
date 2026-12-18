@@ -344,6 +344,11 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
+# Delivery partner target for a day, and levels by deliveries in the last 30 days (assistant.py).
+DP_DAILY_TARGET = int(os.environ.get('DP_DAILY_TARGET', '8'))
+DP_LEVEL_SILVER = int(os.environ.get('DP_LEVEL_SILVER', '40'))
+DP_LEVEL_GOLD = int(os.environ.get('DP_LEVEL_GOLD', '100'))
+
 # One partner carrying many orders (sir, 18 Dec 2026), see orders/batching.py. Off until tested.
 MULTI_DELIVERY_ENABLED = os.environ.get('MULTI_DELIVERY_ENABLED', 'False') == 'True'
 # Delivery partners' phone numbers to try it with first, comma-separated.

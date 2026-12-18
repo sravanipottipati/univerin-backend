@@ -46,6 +46,18 @@ def find_problems(now=None):
             detail=f'{o.vendor.shop_name}. Assign a partner from the order page.',
             town=o.vendor.town, entity='order', entity_id=str(o.id))
 
+    # A delivery partner pressed SOS.
+    from delivery_partner.assistant import SOS_OPEN
+    from delivery_partner.models import PartnerSOS
+    for c in (PartnerSOS.objects.filter(ended_at__isnull=True, created_at__gte=now - SOS_OPEN)
+              .select_related('partner__user')):
+        dp = c.partner
+        fresh = dp.location_updated_at and dp.location_updated_at >= c.created_at and dp.current_latitude is not None
+        lat, lng = (dp.current_latitude, dp.current_longitude) if fresh else (c.latitude, c.longitude)
+        where = f'https://www.google.com/maps?q={lat},{lng}' if lat is not None else 'Place not known.'
+        add(f'sos:{c.id}', kind='partner_sos', severity='critical', title=f'SOS: {dp.user.full_name} needs help now',
+            detail=f'Call {dp.user.phone_number}. Last place: {where}', town=dp.user.town or '', entity='partner', entity_id=str(dp.id))
+
     # Problems a delivery partner reported, while the order is still with them.
     from orders.batching import ACTIVE
     from orders.models import DeliveryProblem
@@ -186,7 +198,7 @@ def scan(now=None):
         for key, p in problems.items():
             a = open_alerts.get(key)
             if a:
-                changed = a.title != p['title'] or a.severity != p['severity']
+                changed = a.title != p['title'] or a.severity != p['severity'] or a.detail != p.get('detail', '')
                 a.title, a.severity, a.detail, a.last_seen_at = p['title'], p['severity'], p.get('detail', ''), now
                 a.save(update_fields=['title', 'severity', 'detail', 'last_seen_at'] if changed else ['last_seen_at'])
             else:

@@ -1,5 +1,5 @@
 from django.urls import path
-from . import views
+from . import assistant, views
 from orders import dp_views as order_dp_views, partner_help
 
 urlpatterns = [
@@ -10,6 +10,9 @@ urlpatterns = [
     path("dp/availability/",         views.DPAvailabilityView.as_view()),
     path("dp/payout/",               views.DPPayoutView.as_view()),
     path("dp/location/update/",      views.DPLocationUpdateView.as_view()),
+    path("dp/assistant/",            assistant.AssistantView.as_view()),
+    path("dp/going-home/",           assistant.GoingHomeView.as_view()),
+    path("dp/sos/",                  assistant.SOSView.as_view()),
     path("dp/earnings/",             order_dp_views.DPEarningsView.as_view()),
 
     # ─── Order flow ──────────────────────────────────────────────

@@ -77,7 +77,10 @@ class WorkerErasureSuccessTests(TestCase):
             pan_number="ABCDE1234F",
             current_latitude=17.4,
             current_longitude=78.5,
+            home_latitude=17.5,
+            home_longitude=78.6,
         )
+        partner.sos_calls.create(latitude=17.4, longitude=78.5)
 
         deletion = create_deletion_request(user)["request"]
 
@@ -100,5 +103,8 @@ class WorkerErasureSuccessTests(TestCase):
         self.assertIsNone(partner.vehicle_number)
         self.assertIsNone(partner.current_latitude)
         self.assertIsNone(partner.current_longitude)
+        self.assertIsNone(partner.home_latitude)
+        self.assertIsNone(partner.home_longitude)
+        self.assertFalse(partner.sos_calls.exists())
         self.assertFalse(partner.is_online)
         self.assertEqual(deletion.status, "completed")
