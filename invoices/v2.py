@@ -149,16 +149,62 @@ def buyer_bill(order):
         else:
             t.append([p('Delivery fee (free above the minimum order)'), p(rs(0), align='RIGHT')])
         t += gst_rows('delivery', b.delivery_gst, rates.get('delivery', '5'), inter)
-        t.append([p('Platform fee'), p(rs(b.platform_fee), align='RIGHT')])
+        if not order.multi_checkout_id:      # else it is on the one bill of the whole payment
+            t.append([p('Platform fee'), p(rs(b.platform_fee), align='RIGHT')])
         t += gst_rows('platform fee', b.platform_gst, rates.get('platform', '18'), inter)
         if b.univerin_discount:
             t.append([p('UNIVERIN discount'), p('- ' + rs(b.univerin_discount), align='RIGHT')])
-        t.append([p('<b>Total paid</b>', size=10, color=BLUE), p(f'<b>{rs(b.customer_total)}</b>', size=10, color=BLUE, align='RIGHT')])
+        label = 'Total for this restaurant' if order.multi_checkout_id else 'Total paid'
+        t.append([p(f'<b>{label}</b>', size=10, color=BLUE), p(f'<b>{rs(b.customer_total)}</b>', size=10, color=BLUE, align='RIGHT')])
         s.append(box(t, [140 * mm, 40 * mm], header=False, total=True))
         s.append(Spacer(1, 2 * mm))
         s.append(p(f'Amount in words: {amount_in_words(b.customer_total)}', size=7, color=GRAY))
         s.append(p(f'Paid by: {"Cash on delivery" if order.payment_mode == "cod" else "Online"}', size=7, color=GRAY))
-        foot(s, ['GST on restaurant food is collected and paid by UNIVERIN as the e-commerce operator (Section 9(5)).'])
+        notes = ['GST on restaurant food is collected and paid by UNIVERIN as the e-commerce operator (Section 9(5)).']
+        if order.multi_checkout_id:
+            notes.insert(0, 'This order was paid together with orders from other restaurants. '
+                            'The platform fee is charged once and is on the platform fee bill of that payment.')
+        foot(s, notes)
+    return _build(body)
+
+
+def multi_checkout_bill(checkout):
+    """The platform fee bill of a multi-shop payment, with the payment shown shop by shop.
+
+    Each restaurant order keeps its own bill (buyer_bill); together they are the whole payment.
+    """
+    orders = list(checkout.orders.select_related('vendor', 'pricing_breakdown__config').order_by('created_at', 'id'))
+    first = orders[0]
+    b = breakdown_of(first)
+    rates = (b.detail or {}).get('gst_rates') or {}
+    inter = is_interstate(PLATFORM_STATE, getattr(first.vendor, 'state', PLATFORM_STATE) or PLATFORM_STATE)
+    prov = is_provisional(b)
+    fee_total = checkout.platform_fee + checkout.platform_gst
+
+    def body(s):
+        head(s, 'PLATFORM FEE BILL (PROVISIONAL)' if prov else 'PLATFORM FEE TAX INVOICE', number(first, 'UNV-PF'), first, prov)
+        s.append(box([[p('<b>From</b>'), p('<b>Customer</b>')],
+                      [p(f'{UNIVERIN["name"]}<br/>GSTIN: {UNIVERIN["gstin"]}'),
+                       p(f'{escape(checkout.buyer.full_name or "")}<br/>{escape(checkout.delivery_address)}')]], [90 * mm, 90 * mm]))
+        s.append(Spacer(1, 3 * mm))
+        t = [[p('Platform fee (once for the whole payment)'), p(rs(checkout.platform_fee), align='RIGHT')]]
+        t += gst_rows('platform fee', checkout.platform_gst, rates.get('platform', '18'), inter)
+        t.append([p('<b>Platform fee total</b>', size=10, color=BLUE), p(f'<b>{rs(fee_total)}</b>', size=10, color=BLUE, align='RIGHT')])
+        s.append(box(t, [140 * mm, 40 * mm], header=False, total=True))
+        if checkout.platform_fee_returned:
+            s.append(Spacer(1, 2 * mm))
+            s.append(p(f'All the orders were cancelled, so {rs(fee_total)} is returned to you with the last refund.', size=8, color=AMBER))
+        s.append(Spacer(1, 5 * mm))
+        s.append(p('<b>Your payment, shop by shop</b> (for information; each restaurant order has its own bill)', size=9))
+        s.append(Spacer(1, 2 * mm))
+        rows = [[p('<b>Restaurant</b>'), p('<b>Order</b>'), p('<b>Amount</b>', align='RIGHT')]]
+        for o in orders:
+            rows.append([p(escape(o.vendor.shop_name) + (f' ({o.get_status_display().lower()})' if o.status in ('cancelled', 'rejected') else '')),
+                         p(o.order_number), p(rs(o.total_amount), align='RIGHT')])
+        rows.append([p('Platform fee and GST'), p(''), p(rs(fee_total), align='RIGHT')])
+        rows.append([p('<b>Total paid online</b>'), p(''), p(f'<b>{rs(Decimal(checkout.amount_paise) / 100)}</b>', align='RIGHT')])
+        s.append(box(rows, [90 * mm, 50 * mm, 40 * mm], total=True))
+        foot(s, ['Refunds for cancelled orders are shown on each order in the app.'])
     return _build(body)
 
 

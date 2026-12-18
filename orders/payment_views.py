@@ -4,6 +4,7 @@ import hmac
 import hashlib
 import os
 from decimal import Decimal
+from django.db import transaction
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -122,9 +123,12 @@ def payment_failed(request):
         order_id = request.data.get('order_id')
         if order_id:
             try:
-                order = Order.objects.get(id=order_id, buyer=request.user)
-                order.payment_mode   = 'cod'  # fallback to COD
-                order.save()
+                with transaction.atomic():
+                    order = Order.objects.select_for_update().get(id=order_id, buyer=request.user)
+                    # A paid order stays an online order, so cancelling it still refunds the buyer.
+                    if order.payment_status != 'paid':
+                        order.payment_mode = 'cod'  # fallback to COD
+                        order.save(update_fields=['payment_mode', 'updated_at'])
             except Order.DoesNotExist:
                 pass
         return Response({'message': 'Payment failure recorded'})

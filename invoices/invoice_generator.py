@@ -1306,7 +1306,8 @@ def generate_credit_note(original_invoice_type, order, reason="Refund/Return"):
         s.append(it)
 
     elif original_invoice_type == 'PLATFORM_TO_BUYER':
-        pf = Decimal(str(order.platform_fee or 10))
+        # The fee of a multi-shop payment is not part of any one order.
+        pf = Decimal('0') if order.multi_checkout_id else Decimal(str(order.platform_fee or 10))
         df = Decimal(str(order.delivery_fee or 0))
         pf_cgst, pf_sgst, pf_igst = calc_gst(pf, 18, PLATFORM_STATE, buyer_state)
         df_cgst, df_sgst, df_igst = calc_gst(df, 18, PLATFORM_STATE, buyer_state)

@@ -208,12 +208,15 @@ def admin_billing_excel(request):
         ws1.column_dimensions[get_column_letter(col)].width = w
     ws1.row_dimensions[start_row].height = 30
 
+    from orders.multi_shop_reports import kept_platform_fees
+    multi_fees = kept_platform_fees(orders)      # one fee for all the orders of a multi-shop payment
     t_taxable = Decimal("0"); t_total = Decimal("0")
     for i, order in enumerate(orders):
         row = start_row + 1 + i
         ov   = Decimal(str(order.subtotal or 0))
-        gst  = Decimal(str(order.gst_on_platform or 0))
-        total = ov + gst + Decimal(str(order.platform_fee or 0)) + Decimal(str(order.delivery_fee or 0))
+        fee, fee_gst = multi_fees.get(order.id, (Decimal(str(order.platform_fee or 0)), Decimal("0")))
+        gst  = Decimal(str(order.gst_on_platform or 0)) + fee_gst
+        total = ov + gst + fee + Decimal(str(order.delivery_fee or 0))
         t_taxable += ov; t_total += total
         fill = LIGHT_FILL if i % 2 == 0 else PatternFill("solid", fgColor="FFFFFF")
         row_data = [
@@ -408,6 +411,14 @@ def platform_invoices_zip(request):
                 zf.writestr(filename, pdf_buf.read())
             except Exception as e:
                 print(f"Error generating platform invoice for {order.order_number}: {e}")
+        # Multi-shop payments: their one platform fee has its own bill.
+        from orders.models import MultiShopCheckout
+        from .v2 import multi_checkout_bill
+        for checkout in MultiShopCheckout.objects.filter(orders__in=orders).distinct():
+            try:
+                zf.writestr(f"platform_fee_{str(checkout.id)[:8].upper()}.pdf", multi_checkout_bill(checkout).read())
+            except Exception as e:
+                print(f"Error generating platform fee bill for {checkout.id}: {e}")
 
     zip_buf.seek(0)
     month_name = datetime(year, month, 1).strftime("%B_%Y")

@@ -22,6 +22,19 @@ def buyer_invoice(request, order_id):
 
 @api_view(['GET'])
 @permission_classes([IsAuthenticated])
+def multi_checkout_invoice(request, checkout_id):
+    """The buyer's platform fee bill for a multi-shop payment."""
+    from orders.models import MultiShopCheckout
+    from .v2 import multi_checkout_bill
+    checkout = MultiShopCheckout.objects.filter(id=checkout_id, buyer=request.user, status='confirmed').first()
+    if checkout is None:
+        return Response({'error': 'Order not found'}, status=404)
+    response = HttpResponse(multi_checkout_bill(checkout), content_type='application/pdf')
+    response['Content-Disposition'] = f'inline; filename="platform_fee_{str(checkout.id)[:8].upper()}.pdf"'
+    return response
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
 def commission_invoice(request, order_id):
     from .invoice_generator import generate_commission_invoice
     try:

@@ -18,6 +18,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 
 from orders.models import Order, Refund
+from orders.multi_shop_reports import admin_json as multi_shop_json
 from orders.refund_status import notify_buyer_refund
 
 from .auth import AdminPermission, audit
@@ -156,7 +157,7 @@ class OrdersView(AdminView):
                 'id': str(o.id), 'order_number': o.order_number, 'status': o.status, 'dp_status': o.dp_status,
                 'shop': o.vendor.shop_name, 'town': o.vendor.town, 'buyer': o.buyer.full_name,
                 'total': money(o.total_amount), 'payment_mode': o.payment_mode, 'payment_status': o.payment_status,
-                'created_at': o.created_at.isoformat(),
+                'created_at': o.created_at.isoformat(), 'multi_shop': bool(o.multi_checkout_id),
             } for o in page],
             'page': page.number, 'pages': page.paginator.num_pages, 'total': page.paginator.count,
         })
@@ -196,6 +197,8 @@ class OrderDetailView(AdminView):
                       'payment_mode': o.payment_mode, 'payment_status': o.payment_status,
                       'razorpay_payment_id': o.razorpay_payment_id or ''},
             'refund': refund and refund_json(refund, request.user),
+            'multi_shop': multi_shop_json(o, scoped_orders(request.user), lambda r: {
+                'stage': refund_stage(r), 'amount': refund_json(r)['amount']}),
             'notes': [{'id': n.id, 'text': n.text, 'escalated': n.escalated, 'by': n.author.full_name,
                        'at': n.created_at.isoformat()} for n in o.admin_notes.select_related('author')[:50]],
             'history': [{'at': h.created_at.isoformat(), 'by': h.actor_email, 'action': h.action, 'reason': h.reason}

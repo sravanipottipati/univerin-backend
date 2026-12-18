@@ -16,6 +16,7 @@ from rest_framework.response import Response
 
 from delivery_partner.models import DeliveryPartner
 from orders.models import Order, Refund
+from orders.multi_shop_reports import kept_platform_fees
 from vendors.models import Vendor
 
 from .auth import AdminPermission
@@ -71,6 +72,7 @@ def summarise(qs):
         sales=Coalesce(Sum('total_amount', filter=~Q(status__in=FAILED_STATUSES)), Value(0), output_field=MONEY),
         commission=Coalesce(Sum('commission_amount', filter=Q(status='delivered')), Value(0), output_field=MONEY),
     )
+    agg['sales'] += sum(fee + gst for fee, gst in kept_platform_fees(qs).values())      # multi-shop payments
     good = agg['orders'] - agg['failed']
     agg['avg_order'] = (agg['sales'] / good) if good else Decimal('0')
     agg['cancel_rate'] = round(agg['failed'] / agg['orders'] * 100, 1) if agg['orders'] else 0.0
@@ -116,6 +118,10 @@ class DashboardView(AdminView):
                           sales=Coalesce(Sum('total_amount', filter=~Q(status__in=FAILED_STATUSES)), Value(0), output_field=MONEY))
                 .order_by('t'))
         by_key = {(r['t'].hour if period == 'today' else r['t'].isoformat()): r for r in rows}
+        fees = kept_platform_fees(orders.filter(created_at__gte=start))
+        for oid, at in Order.objects.filter(id__in=fees).values_list('id', 'created_at'):
+            at = timezone.localtime(at)
+            by_key[at.hour if period == 'today' else at.date().isoformat()]['sales'] += sum(fees[oid])
         trend = []
         if period == 'today':
             for h in range(timezone.localtime(now).hour + 1):

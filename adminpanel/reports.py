@@ -20,6 +20,7 @@ from rest_framework.response import Response
 
 from delivery_partner.models import DeliveryPartner
 from orders.models import DeliveryOffer, Order, Refund
+from orders.multi_shop_reports import kept_platform_fees
 from vendors.models import Vendor
 
 from .auth import audit
@@ -118,7 +119,8 @@ class ReportView(AdminView):
     def business(self, orders, start, end, towns):
         rows = list(orders.select_related('vendor'))
         good = [o for o in rows if o.status not in FAILED_STATUSES]
-        gmv = sum((o.total_amount for o in good), D0)
+        fees = {k: fee + gst for k, (fee, gst) in kept_platform_fees(orders).items()}      # multi-shop payments
+        gmv = sum((o.total_amount + fees.get(o.id, D0) for o in good), D0)
         prev_len = end - start
         prev = Order.objects.filter(Q(payment_mode='cod') | Q(payment_status='paid'),
                                     created_at__range=(start - prev_len, start))
@@ -143,7 +145,7 @@ class ReportView(AdminView):
             t['completed'] += o.status == 'delivered'
             t['cancelled'] += o.status in FAILED_STATUSES
             if o.status not in FAILED_STATUSES:
-                t['gmv'] += o.total_amount
+                t['gmv'] += o.total_amount + fees.get(o.id, D0)
         region_of = {t.name.lower(): (t.region.name if t.region else 'No region') for t in Town.objects.select_related('region')}
         table = [{'Town': name, 'Region': region_of.get(name.lower(), 'No region'), 'Orders': v['orders'],
                   'Completed': v['completed'], 'Cancelled %': pct(v['cancelled'], v['orders']),
@@ -243,8 +245,14 @@ class ReportView(AdminView):
         tot = defaultdict(lambda: D0)
         by_town = defaultdict(lambda: defaultdict(lambda: D0))
         n = 0
+        fees = kept_platform_fees(orders)      # multi-shop payments: one fee for all their orders
         for o in rows:
             m = order_money(o)
+            if o.id in fees:
+                fee, fee_gst = fees[o.id]
+                m['platform_fee'] += fee
+                m['gst'] += fee_gst
+                m['gmv'] += fee + fee_gst
             n += 1
             t = by_town[(o.vendor.town or '').strip().title()]
             t['orders'] += 1
