@@ -332,3 +332,6 @@ ADMIN_PORTAL_URL = os.environ.get('ADMIN_PORTAL_URL', 'https://univerin.in/admin
 # Orders a restaurant has not accepted in this many minutes are cancelled and
 # refunded automatically (founder, 11 Dec 2026).
 AUTO_CANCEL_UNACCEPTED_MINUTES = int(os.environ.get('AUTO_CANCEL_UNACCEPTED_MINUTES', '10'))
+
+# Cash on Delivery is off: online payment only (founder, 17 Dec 2026).
+COD_ENABLED = os.environ.get('COD_ENABLED', 'False') == 'True'

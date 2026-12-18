@@ -136,4 +136,4 @@ class OrderSerializer(serializers.ModelSerializer):
         fields = ['id', 'order_number', 'buyer_name', 'buyer_phone', 'shop_name', 'vendor_id', 'status', 'total_amount', 'commission_rate', 'commission_amount', 'tcs_amount',
                   'platform_fee', 'delivery_fee', 'gst_on_delivery', 'delivery_address', 'receiver_phone', 'instructions',
                   'payment_mode', 'payment_status', 'gst_on_platform', 'subtotal', 'items', 'created_at', 'updated_at', 'has_review', 'has_return', 'refund', 'vendor_gstin', 'dp_status', 'delivery_partner',
-                  'prep_minutes', 'suggested_prep_minutes', 'ready_at', 'eta', 'cancel_mode']
+                  'prep_minutes', 'suggested_prep_minutes', 'ready_at', 'food_ready_at', 'eta', 'cancel_mode']

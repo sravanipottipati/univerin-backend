@@ -100,6 +100,7 @@ class Order(models.Model):
     # Seller's preparation time (founder, 13 Dec 2026): chosen on accept (default 10 min), +5 min any time.
     prep_minutes         = models.PositiveSmallIntegerField(null=True, blank=True)
     ready_at             = models.DateTimeField(null=True, blank=True)
+    food_ready_at        = models.DateTimeField(null=True, blank=True)  # the seller said the food is ready
     # How the partner confirmed the packet at pickup (orders/pickup.py). Empty = older app, no check.
     PICKUP_CHECKS = (('scan', 'QR scanned'), ('code', 'Code typed'), ('none', 'No code at the shop'))
     pickup_check         = models.CharField(max_length=5, blank=True, default='', choices=PICKUP_CHECKS)
@@ -197,6 +198,7 @@ class Notification(models.Model):
         ('coupon',           'Coupon reminder'),
         ('demand',           'High demand nearby'),
         ('agreement',        'Agreement update'),
+        ('food_ready',       'Food Ready'),
     )
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

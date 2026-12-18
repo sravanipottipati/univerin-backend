@@ -177,7 +177,7 @@ class OrderDetailView(AdminView):
             'created_at': o.created_at.isoformat(), 'updated_at': o.updated_at.isoformat(),
             'stages': [{'label': label, 'at': t.isoformat()} for label, t in (
                 ('Placed', o.created_at), ('Accepted by restaurant', o.accepted_at),
-                ('Delivery partner assigned', o.partner_assigned_at), ('Picked up', o.picked_up_at),
+                ('Delivery partner assigned', o.partner_assigned_at), ('Food ready', o.food_ready_at), ('Picked up', o.picked_up_at),
                 ('Delivered', o.delivered_at), ('Cancelled / rejected', o.closed_at)) if t],
             'shop': {'id': str(o.vendor_id), 'name': o.vendor.shop_name, 'town': o.vendor.town, 'phone': o.vendor.phone_number},
             'buyer': {'name': o.buyer.full_name, 'phone': o.buyer.phone_number or ''},

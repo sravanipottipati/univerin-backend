@@ -18,3 +18,6 @@ PASSWORD_HASHERS = [
 EMAIL_BACKEND = "django.core.mail.backends.locmem.EmailBackend"
 
 TESTING_ACCOUNT_DELETION_CLEANUP = True
+
+# Many older tests place orders with Cash on Delivery. It is off in production (settings.py).
+COD_ENABLED = True

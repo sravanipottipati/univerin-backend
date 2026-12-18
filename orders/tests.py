@@ -72,7 +72,7 @@ class SellerAcceptanceDispatchTests(TestCase):
         self.assertEqual(response.status_code, 200)
 
         self.order.refresh_from_db()
-        self.assertEqual(self.order.status, "accepted")
+        self.assertEqual(self.order.status, "preparing")
 
         mock_dispatch.assert_called_once_with(self.order.id)
 

@@ -166,6 +166,15 @@ class PlaceOrderView(APIView):
                 {'error': 'Online payments must use verified Razorpay checkout.'},
                 status=status.HTTP_400_BAD_REQUEST
             )
+        # Online payment only (founder, 17 Dec 2026). Old app versions still show the choice.
+        # A repeated request for an order already placed still gets its answer below.
+        from django.conf import settings
+        if not settings.COD_ENABLED and not Order.objects.filter(
+                buyer=request.user, payment_mode='cod', client_request_id=data['client_request_id']).exists():
+            return Response(
+                {'error': 'Cash on Delivery is not available. Please choose online payment.'},
+                status=status.HTTP_400_BAD_REQUEST
+            )
 
         from orders.cod_idempotency import cod_request_fingerprint
 
@@ -533,7 +542,8 @@ class UpdateOrderStatusView(APIView):
                 order.ready_at = _tz.now() + _td(minutes=mins)
 
             if new_status != 'rejected':
-                order.status = new_status
+                # Accepting starts the cooking: there is no separate "start preparing" step (founder, 18 Dec 2026).
+                order.status = 'preparing' if was_first_acceptance else new_status
                 order.save()
 
             # Start dispatch only on the first Seller acceptance.
@@ -552,7 +562,7 @@ class UpdateOrderStatusView(APIView):
 
             # Notify buyer of status change
             STATUS_MESSAGES = {
-                'accepted':   ('Order Accepted ✅',   f'{vendor.shop_name} accepted your order!'),
+                'accepted':   ('Order Accepted ✅',   f'{vendor.shop_name} accepted your order and is preparing it.'),
                 'rejected':   ('Order Rejected ❌',   f'{vendor.shop_name} rejected your order.'),
                 'preparing':  ('Being Prepared 👨‍🍳',  f'{vendor.shop_name} is preparing your order.'),
                 'dispatched': ('Out for Delivery 🛵', 'Your order is on the way!'),
@@ -1158,6 +1168,8 @@ class AddPrepTimeView(APIView):
             return Response({'error': 'Order not found'}, status=404)
         if order.status not in ('accepted', 'preparing') or order.dp_status in ('picked_up', 'arrived_at_buyer', 'delivered'):
             return Response({'error': 'This order is already picked up.'}, status=409)
+        if order.food_ready_at:
+            return Response({'error': 'You already said the food is ready.'}, status=409)
         try:
             add = int(request.data.get('add') or 5)
         except (TypeError, ValueError):
@@ -1171,3 +1183,32 @@ class AddPrepTimeView(APIView):
         from .eta import estimate
         return Response({'ok': True, 'ready_at': order.ready_at.isoformat(), 'prep_minutes': order.prep_minutes,
                          'eta': estimate(order)})
+
+
+class FoodReadyView(APIView):
+    """POST /orders/<id>/food-ready/: the seller says the food is ready; the delivery partner is told."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request, order_id):
+        from django.db import transaction
+        from django.utils import timezone as _tz
+        vendor = getattr(request.user, 'vendor', None) if request.user.user_type == 'vendor' else None
+        with transaction.atomic():
+            order = (Order.objects.select_for_update(of=('self',)).filter(id=order_id, vendor=vendor).first()
+                     if vendor else None)
+            if order is None:
+                return Response({'error': 'Order not found'}, status=404)
+            first = order.food_ready_at is None
+            if first:
+                if order.status not in ('accepted', 'preparing') or order.dp_status in ('picked_up', 'arrived_at_buyer', 'delivered'):
+                    return Response({'error': 'This order is not in the kitchen.'}, status=409)
+                order.status = 'preparing'
+                order.food_ready_at = order.ready_at = _tz.now()
+                order.save(update_fields=['status', 'food_ready_at', 'ready_at', 'updated_at'])
+        if first and order.delivery_partner_id:
+            create_notification(
+                user=order.delivery_partner, notif_type='food_ready', title='Food is ready',
+                message=f'Order #{order.order_number.split("-")[-1]} is ready at {vendor.shop_name}. Please pick it up.',
+                order=order,
+            )
+        return Response({'ok': True, 'order': OrderSerializer(order).data})
