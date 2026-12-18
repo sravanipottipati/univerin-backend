@@ -29,7 +29,7 @@ def preview_account_deletion(user):
         ).count(),
         "razorpay_checkouts": RazorpayCheckout.objects.filter(
             buyer=user
-        ).count(),
+        ).count() + user.multi_shop_checkouts.count(),
         "assigned_deliveries": Order.objects.filter(
             delivery_partner=user
         ).count(),

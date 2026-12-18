@@ -29,6 +29,7 @@ def erase_buyer_personal_data(user):
         Order.objects.filter(buyer=user).exists()
         or Order.objects.filter(delivery_partner=user).exists()
         or RazorpayCheckout.objects.filter(buyer=user).exists()
+        or user.multi_shop_checkouts.exists()
         or Refund.objects.filter(requested_by=user).exists()
         or Refund.objects.filter(approved_by=user).exists()
         or ReturnRequest.objects.filter(buyer=user).exists()

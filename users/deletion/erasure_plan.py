@@ -14,6 +14,7 @@ def build_buyer_erasure_plan(user):
 
     orders = Order.objects.filter(buyer=user)
     checkouts = RazorpayCheckout.objects.filter(buyer=user)
+    multi_checkouts = user.multi_shop_checkouts.all()
 
     return {
         "account_type": "buyer",
@@ -53,16 +54,17 @@ def build_buyer_erasure_plan(user):
         ).exclude(
             delivery_latitude__isnull=False
         ).count(),
-        "checkout_snapshots_to_review": checkouts.count(),
-        "payment_records_to_preserve": checkouts.count(),
+        "checkout_snapshots_to_review": checkouts.count() + multi_checkouts.count(),
+        "payment_records_to_preserve": checkouts.count() + multi_checkouts.count(),
         "requires_retention_review": (
-            orders.exists() or checkouts.exists()
+            orders.exists() or checkouts.exists() or multi_checkouts.exists()
         ),
         # Automatic erasure remains disabled until all related
         # records, external files, and retention rules are covered.
         "eligible_for_erasure_review": (
             not orders.exists()
             and not checkouts.exists()
+            and not multi_checkouts.exists()
             and not user.refunds.exists()
             and not user.approved_refunds.exists()
             and not user.returnrequest_set.exists()

@@ -73,17 +73,30 @@ def reserve_order_refund(order_id, *, reason):
             )
         return existing, False
 
+    payment_id = order.razorpay_payment_id
+    if order.multi_checkout_id:
+        # One shop of a multi-shop payment: only its own part goes back.
+        from orders.multi_shop_payment import refund_for
+        amount_paise, payment_id = refund_for(order)
+
     refund = Refund.objects.create(
         order=order,
         requested_by=order.buyer,
         reason=reason,
         status="requested",
         processing_state="reserved",
-        razorpay_payment_id=order.razorpay_payment_id,
+        razorpay_payment_id=payment_id,
         amount_paise=amount_paise,
     )
 
     return refund, True
+
+
+def _amounts_allow_refund(payment, refund, amount):
+    if refund.order.multi_checkout_id:
+        from orders.multi_shop_payment import payment_allows_refund
+        return payment_allows_refund(payment, refund)
+    return payment.get("amount") == amount and payment.get("amount_refunded", 0) == 0
 
 
 def process_reserved_refund(refund_id):
@@ -135,8 +148,7 @@ def process_reserved_refund(refund_id):
             or payment.get("currency") != "INR"
             or payment.get("status") != "captured"
             or payment.get("captured") is not True
-            or payment.get("amount") != amount
-            or payment.get("amount_refunded", 0) != 0
+            or not _amounts_allow_refund(payment, refund, amount)
         ):
             raise RefundError("Razorpay payment verification failed.")
 
@@ -206,6 +218,15 @@ def process_reserved_refund(refund_id):
         ])
 
     return refund
+
+
+def refund_words(order):
+    """'full refund', or the exact amount for one shop of a multi-shop payment."""
+    if order.multi_checkout_id:
+        refund = Refund.objects.filter(order=order).first()
+        if refund and refund.amount_paise:
+            return f'refund of ₹{Decimal(refund.amount_paise) / 100:.2f}'
+    return 'full refund'
 
 
 @transaction.atomic

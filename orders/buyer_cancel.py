@@ -12,7 +12,7 @@ from django.db import transaction
 from django.utils import timezone
 
 from orders.models import Order, OrderCancelOtp
-from orders.refund_service import RefundError, transition_order_with_refund
+from orders.refund_service import RefundError, refund_words, transition_order_with_refund
 
 OTP_MINUTES = 10
 RESEND_SECONDS = 30
@@ -116,7 +116,7 @@ def cancel_by_buyer(order_id, buyer, otp=None):
         raise CancelError(problem, 400)
 
     number = order.order_number
-    refund = ' Your full refund reaches your payment method in 5–7 working days.' if order.payment_mode == 'online' else ''
+    refund = f' Your {refund_words(order)} reaches your payment method in 5–7 working days.' if order.payment_mode == 'online' else ''
     for user, title, message in (
         (order.vendor.user, 'Order cancelled ❌', f'Order #{number} was cancelled by the customer. Please do not prepare it.'),
         (buyer, 'Order cancelled', f'Your order from {order.vendor.shop_name} is cancelled.{refund}'),

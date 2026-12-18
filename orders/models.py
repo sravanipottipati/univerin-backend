@@ -130,6 +130,8 @@ class Order(models.Model):
                 condition=(
                     models.Q(razorpay_payment_id__isnull=False)
                     & ~models.Q(razorpay_payment_id='')
+                    # Orders of one multi-shop payment share its payment ID.
+                    & models.Q(multi_checkout__isnull=True)
                 ),
                 name='unique_nonempty_razorpay_payment_id',
             ),
@@ -583,6 +585,8 @@ class MultiShopCheckout(models.Model):
     snapshot = models.JSONField()                        # each shop's items and full price breakdown
     razorpay_order_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
     razorpay_payment_id = models.CharField(max_length=100, unique=True, null=True, blank=True)
+    # Set once, with the refund of the last shop, when every shop was cancelled.
+    platform_fee_returned = models.BooleanField(default=False)
     # The payment only. How each order is going is read from the orders themselves.
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default="created")
     created_at = models.DateTimeField(auto_now_add=True)

@@ -1,5 +1,6 @@
 from .views import VendorRequestDeliveryView, CodCheckoutStatusView, AddPrepTimeView, FoodReadyView
 from django.urls import path
+from . import multi_shop_payment as multi
 from .views import RefundRequestView, AdminRefundView
 from .payment_views import payment_failed, create_razorpay_only, place_order_after_payment, razorpay_checkout_status, recover_razorpay_checkout
 from .views import (ClearNotificationsView,submit_return, PlaceOrderView, BuyerOrdersView,
@@ -49,6 +50,11 @@ urlpatterns = [
     path('payment/failed/',                      payment_failed,                     name='payment-failed'),
     path('payment/create-razorpay/',             create_razorpay_only,               name='create-razorpay-only'),
     path('payment/place-after-payment/',         place_order_after_payment,          name='place-after-payment'),
+    # Multi-shop cart: one payment, one order per shop (orders/multi_shop_payment.py).
+    path('payment/multi/create/',                multi.create_multi_payment,         name='multi-payment-create'),
+    path('payment/multi/confirm/',               multi.confirm_multi_payment,        name='multi-payment-confirm'),
+    path('payment/multi/recover/',               multi.recover_multi_payment,        name='multi-payment-recover'),
+    path('payment/multi/<uuid:checkout_id>/',    multi.multi_checkout_detail,        name='multi-checkout-detail'),
     path('payment/recover-checkout/', recover_razorpay_checkout, name='razorpay-recover-checkout'),
     path('payment/checkout-status/',              razorpay_checkout_status,          name='razorpay-checkout-status'),
     path('<uuid:order_id>/cancel/otp/',          cancel_order_otp,             name='cancel-order-otp'),

@@ -51,7 +51,7 @@ def assess_account_deletion(user):
             status="created"
         )
 
-        if pending_checkouts.exists():
+        if pending_checkouts.exists() or user.multi_shop_checkouts.filter(status="created").exists():
             assessment.blockers.append(
                 "Unconfirmed Razorpay checkouts require resolution."
             )
