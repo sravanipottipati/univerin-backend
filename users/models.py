@@ -37,6 +37,8 @@ class User(AbstractBaseUser):
     is_admin      = models.BooleanField(default=False)
     is_staff      = models.BooleanField(default=False)
     fcm_token     = models.TextField(blank=True, null=True)
+    # This phone's app has the UNIVERIN order sound (1.0.5 and newer).
+    has_order_sound = models.BooleanField(default=False)
     town          = models.CharField(max_length=100, blank=True, null=True)
     profile_photo = models.ImageField(upload_to='profile_photos/', blank=True, null=True)
     created_at    = models.DateTimeField(auto_now_add=True)

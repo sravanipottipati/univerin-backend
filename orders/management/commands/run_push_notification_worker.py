@@ -109,14 +109,21 @@ def process_job(job_id):
         )
         return
 
+    # New orders ring with UNIVERIN's own sound, only on phones whose app has it:
+    # Android drops a notification sent to a channel the app never created.
+    kind = (job.payload or {}).get("type")
+    order_alert = kind in ("new_order", "delivery_offer") and job.user.has_order_sound
+
     payload = {
         "to": job.push_token,
         "title": job.title,
         "body": job.message,
-        "sound": "default",
-        "channelId": "default",
+        "sound": "univerin_order.wav" if order_alert else "default",
+        "channelId": "new-orders" if order_alert else "default",
         "data": job.payload or {},
     }
+    if order_alert:
+        payload["priority"] = "high"
 
     # Confirm ownership before making the external Expo request.
     # A recovered job may already belong to a newer worker.

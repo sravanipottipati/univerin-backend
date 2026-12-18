@@ -184,6 +184,7 @@ class OrderDetailView(AdminView):
             'receiver_phone': o.receiver_phone, 'address': o.delivery_address, 'instructions': o.instructions or '',
             'location': {'lat': o.delivery_latitude, 'lng': o.delivery_longitude} if o.delivery_latitude else None,
             'partner': dp and {'name': dp.full_name, 'phone': dp.phone_number or ''},
+            'pickup_check': o.get_pickup_check_display() if o.pickup_check else '',
             'can_manage_partner': request.user.can('orders.manage'),
             'items': [{
                 'name': i.product.name + (f' ({i.variant.name})' if i.variant else ''), 'quantity': i.quantity,

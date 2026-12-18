@@ -658,7 +658,7 @@ def _create_order_from_verified_checkout(
                     notif_type='new_order',
                     title='New Order Received',
                     message=(
-                        f'Order #{str(order.id)[:8].upper()} '
+                        f'Order #{order.order_number.split("-")[-1]} '
                         f'received for ₹{order.subtotal}'
                     ),
                     order=order,

@@ -100,6 +100,9 @@ class Order(models.Model):
     # Seller's preparation time (founder, 13 Dec 2026): chosen on accept (default 10 min), +5 min any time.
     prep_minutes         = models.PositiveSmallIntegerField(null=True, blank=True)
     ready_at             = models.DateTimeField(null=True, blank=True)
+    # How the partner confirmed the packet at pickup (orders/pickup.py). Empty = older app, no check.
+    PICKUP_CHECKS = (('scan', 'QR scanned'), ('code', 'Code typed'), ('none', 'No code at the shop'))
+    pickup_check         = models.CharField(max_length=5, blank=True, default='', choices=PICKUP_CHECKS)
 
     # ── Delivery Partner fields ──────────────────────────────────
     DP_STATUS_CHOICES = (

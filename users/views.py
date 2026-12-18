@@ -870,7 +870,8 @@ def save_push_token(request):
             pk=request.user.pk
         )
         user.fcm_token = token
-        user.save(update_fields=['fcm_token'])
+        user.has_order_sound = request.data.get('order_sound') is True
+        user.save(update_fields=['fcm_token', 'has_order_sound'])
 
         welcome = Notification.objects.filter(
             user=user,

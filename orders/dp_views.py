@@ -380,6 +380,16 @@ class DPOrderStatusUpdateView(APIView):
                     status=http_status.HTTP_400_BAD_REQUEST,
                 )
 
+            if new_status == 'picked_up':
+                from .pickup import PickupError, check
+                if 'pickup_code' in request.data:
+                    try:
+                        order.pickup_check = check(order, request.data.get('pickup_code'))
+                    except PickupError as exc:
+                        return Response(exc.body, status=http_status.HTTP_400_BAD_REQUEST)
+                elif request.data.get('no_pickup_code') is True:
+                    order.pickup_check = 'none'   # shown to admins on the order
+
             order.dp_status = new_status
 
             # Generate delivery OTP when the order is picked up.

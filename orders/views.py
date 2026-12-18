@@ -331,7 +331,7 @@ class PlaceOrderView(APIView):
                 user=vendor.user,
                 notif_type='new_order',
                 title='New Order Received',
-                message=f'Order #{str(order.id)[:8].upper()} received for ₹{order.subtotal}',
+                message=f'Order #{order.order_number.split("-")[-1]} received for ₹{order.subtotal}',
                 order=order,
             )
             # Notify buyer order placed
@@ -372,7 +372,9 @@ class VendorOrdersView(APIView):
         orders = list(with_money(with_order_details(Order.objects.filter(vendor=vendor)))
                       .select_related('delivery_partner').order_by('-created_at'))
         rows = OrderSerializer(orders, many=True).data
+        from .pickup import pickup_json
         for row, order in zip(rows, orders):
+            row.update(pickup_json(order))
             # Who is coming, and their number, only while the order is running.
             partner = order.delivery_partner if order.status in ('accepted', 'preparing', 'dispatched') else None
             row['partner_name'] = partner.full_name if partner else None
@@ -608,6 +610,8 @@ class OrderDetailView(APIView):
 
         if order.vendor.user_id == user.id:
             from billing.earnings import seller_earning_json, with_money
+            from .pickup import pickup_json
+            data.update(pickup_json(order))
             data['earning'] = seller_earning_json(with_money(Order.objects.filter(pk=order.pk)).get())
 
         return Response(data)
