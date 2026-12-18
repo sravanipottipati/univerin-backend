@@ -331,7 +331,12 @@ class MultiPaymentTests(Setup, TestCase):
         seller = self.login(self.shops[0].user)
         self.assertEqual(seller.get(url).status_code, 404)
         self.assertIn(seller.post(f'/api/orders/{bakery.pk}/status/', {'status': 'accepted'}, format='json').status_code, (403, 404))
+        # The link to the whole payment is only for the buyer.
+        self.assertEqual(self.client.get(f'/api/orders/{bakery.pk}/').data['multi_checkout'], self.parent.pk)
+        self.assertEqual({o['multi_checkout'] for o in self.client.get('/api/orders/mine/').data['orders']}, {self.parent.pk})
+        self.assertNotIn('multi_checkout', seller.get(f'/api/orders/{restaurant.pk}/').data)
         text = str(seller.get('/api/orders/vendor/').data)
+        self.assertNotIn(str(self.parent.pk), text)
         self.assertIn(restaurant.order_number, text)
         self.assertNotIn(bakery.order_number, text)
 

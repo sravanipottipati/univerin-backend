@@ -365,8 +365,10 @@ class BuyerOrdersView(APIView):
 
     def get(self, request):
         orders     = list(with_order_details(Order.objects.filter(buyer=request.user)).order_by('-created_at'))
-        serializer = OrderSerializer(orders, many=True)
-        return Response({'count': len(orders), 'orders': serializer.data})
+        rows = OrderSerializer(orders, many=True).data
+        for row, order in zip(rows, orders):
+            row['multi_checkout'] = order.multi_checkout_id      # only the buyer sees this link
+        return Response({'count': len(orders), 'orders': rows})
 
 
 class VendorOrdersView(APIView):
@@ -617,6 +619,9 @@ class OrderDetailView(APIView):
             and order.delivery_otp
         ):
             data['delivery_otp'] = order.delivery_otp
+        if order.buyer_id == user.id:
+            # Paid together with other shops: the app links to the whole payment. Never sent to a shop.
+            data['multi_checkout'] = order.multi_checkout_id
 
         if order.vendor.user_id == user.id:
             from billing.earnings import seller_earning_json, with_money
