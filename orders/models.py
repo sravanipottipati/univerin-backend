@@ -7,12 +7,12 @@ import uuid
 
 # ── Readable order number like UNI-250401-7823 ────────────────────────────────
 def generate_order_number(vendor=None):
-    from datetime import datetime
     from django.db import connection
     from django.utils import timezone
-    import random
 
-    date = datetime.now().strftime("%y%m%d")
+    # India date for both the number and the count, so the daily number restarts at midnight.
+    today = timezone.localdate()
+    date = today.strftime("%y%m%d")
 
     if vendor and getattr(vendor, "shop_name", None):
         words = vendor.shop_name.strip().split()
@@ -33,19 +33,19 @@ def generate_order_number(vendor=None):
     if "order_number" not in columns:
         return f"UNI-{date}-{initials}{uuid.uuid4().hex[:6].upper()}"
 
-    today = timezone.now().date()
     today_count = Order.objects.filter(
         vendor=vendor,
         created_at__date=today
     ).count() + 1
 
     seq = str(today_count).zfill(3)
-    order_number = f"UNI-{date}-{initials}{seq}"
-
-    if Order.objects.filter(order_number=order_number).exists():
-        order_number = f"UNI-{date}-{initials}{uuid.uuid4().hex[:6].upper()}"
-
-    return order_number
+    # Another shop can have the same initials. Add a letter, so the shop still sees
+    # its own short daily number (RB001 -> RBA001).
+    for letter in ("", *"ABCDEFGHJKLMNPQRSTUVWXYZ"):
+        order_number = f"UNI-{date}-{initials}{letter}{seq}"
+        if not Order.objects.filter(order_number=order_number).exists():
+            return order_number
+    return f"UNI-{date}-{initials}{uuid.uuid4().hex[:6].upper()}"
 
 
 class Order(models.Model):

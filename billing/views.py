@@ -52,7 +52,7 @@ def checkout_quote(request):
             coupon_error = str(exc)
     available = [{'code': c.code, 'name': c.name, 'headline': headline(c), 'paid_by': 'restaurant'}
                  for c in online_coupons(vendor, request.user)]
-    # UNIVERIN's own offers (point 13): only those that fit something in this cart.
+    # UNIVERIN's own offers: only those that fit something in this cart.
     available += [{'code': o.code, 'name': o.name, 'headline': univerin.headline(o), 'paid_by': 'univerin'}
                   for o in univerin.live_for(vendor, request.user) if univerin.eligible_value(o, result['items']) > 0]
 

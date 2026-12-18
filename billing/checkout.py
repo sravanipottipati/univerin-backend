@@ -73,7 +73,7 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
         from offers.service import CouponError
         from offers.views import headline
         from .engine import Discounts
-        # One offer per order: UNIVERIN's own (point 13, UNIVERIN pays) or the restaurant's.
+        # One offer per order: UNIVERIN's own (UNIVERIN pays) or the restaurant's.
         ours = univerin.find(coupon_code)
         try:
             if ours:

@@ -282,7 +282,7 @@ class ReportView(AdminView):
             'gst_collected': money(tot['gst']), 'restaurant_payable': money(tot['restaurant_payable']),
             'delivery_fees_collected': money(tot['delivery_fees']), 'refunds_paid': money(refunds),
             'revenue_after_refunds': money(revenue - refunds),
-            # Discounts UNIVERIN paid for (point 13).
+            # Discounts UNIVERIN paid for.
             'univerin_offers': money(tot['offers']), 'revenue_after_offers_refunds': money(revenue - tot['offers'] - refunds),
         }, 'table': table,
             'note': 'GMV is what buyers paid; it is not UNIVERIN income. Restaurant payable and GST collected are owed to others. '

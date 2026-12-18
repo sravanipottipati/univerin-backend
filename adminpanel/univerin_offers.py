@@ -1,4 +1,4 @@
-"""Offers UNIVERIN pays for (founder, point 13, 15 Dec 2026).
+"""Offers UNIVERIN pays for (founder, 15 Dec 2026).
 
 Anyone with the promotions permission can see them; only the Super Admin can
 create, change, pause or end one, because the discount is UNIVERIN's own money.

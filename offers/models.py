@@ -112,7 +112,7 @@ class CouponRedemption(models.Model):
 
 
 class UniverinOffer(models.Model):
-    """An offer UNIVERIN pays for (founder, point 13, 15 Dec 2026).
+    """An offer UNIVERIN pays for (founder, 15 Dec 2026).
 
     Made by the Super Admin on the admin website. The whole discount is
     UNIVERIN's cost: the menu price, the restaurant's settlement and the rider's

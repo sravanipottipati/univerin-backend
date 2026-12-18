@@ -1,4 +1,4 @@
-"""Offers paid by UNIVERIN (founder, point 13, 15 Dec 2026): the rules in one place.
+"""Offers paid by UNIVERIN (founder, 15 Dec 2026): the rules in one place.
 
 The discount goes to the billing engine as `univerin_funded`, so it only lowers
 what the buyer pays and what UNIVERIN keeps. Nothing here touches menu prices.

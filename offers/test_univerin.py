@@ -1,4 +1,4 @@
-"""Offers paid by UNIVERIN (point 13)."""
+"""Offers paid by UNIVERIN."""
 import uuid
 from datetime import timedelta
 from decimal import Decimal as D
