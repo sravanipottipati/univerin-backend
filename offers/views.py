@@ -378,3 +378,16 @@ class MyRewardsView(APIView):
     def get(self, request):
         from .rewards import for_buyer
         return Response(for_buyer(request.user, request.query_params.get('town', '')))
+
+
+class FriendCodeView(APIView):
+    """POST {code}: a new buyer types the code of the friend who invited them."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .invites import enter_code
+        try:
+            enter_code(request.user, request.data.get('code'))
+        except CouponError as e:
+            return Response({'error': str(e), 'reason': getattr(e, 'reason', '')}, status=400)
+        return Response({'ok': True})

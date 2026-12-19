@@ -10,8 +10,8 @@ from django.db.models import Count, Sum
 from django.utils import timezone
 from rest_framework.response import Response
 
-from offers import rewards as rw
-from offers.models import BuyerReward, RewardPlan, RewardTown
+from offers import invites, rewards as rw
+from offers.models import BuyerReward, Invite, RewardPlan, RewardTown
 
 from .auth import AdminPermission, audit
 from .bonuses import MAX_BUDGET, clean_reason, name_of
@@ -26,7 +26,8 @@ def plan_json(p):
     return {'first_amount': str(p.first_amount), 'milestones': p.milestones, 'cycle_days': p.cycle_days,
             'min_order': str(p.min_order), 'valid_days': p.valid_days,
             'order_steps': p.order_steps, 'order_cap': str(p.order_cap), 'silver_at': p.silver_at, 'silver_amount': str(p.silver_amount),
-            'gold_at': p.gold_at, 'gold_amount': str(p.gold_amount), 'level_days': p.level_days}
+            'gold_at': p.gold_at, 'gold_amount': str(p.gold_amount), 'level_days': p.level_days,
+            'invite_amount': str(p.invite_amount), 'invite_min': str(p.invite_min), 'invite_month_max': p.invite_month_max}
 
 
 def town_json(name, t):
@@ -46,12 +47,15 @@ def number(data, key, low, high, whole=False):
 
 def clean_part2(d, old):
     """Bigger orders, Silver and Gold. Anything not sent keeps its current value."""
-    d = {**{k: old[k] for k in ('order_steps', 'order_cap', 'silver_at', 'silver_amount', 'gold_at', 'gold_amount')},
+    d = {**{k: old[k] for k in ('order_steps', 'order_cap', 'silver_at', 'silver_amount', 'gold_at', 'gold_amount',
+                              'invite_amount', 'invite_min', 'invite_month_max')},
          **{k: v for k, v in d.items() if v is not None}}
     f = {'order_cap': number(d, 'order_cap', 0, 500), 'silver_amount': number(d, 'silver_amount', 0, 500), 'gold_amount': number(d, 'gold_amount', 0, 500),
+         'invite_amount': number(d, 'invite_amount', 0, 500), 'invite_min': number(d, 'invite_min', 0, 5000),
+         'invite_month_max': number(d, 'invite_month_max', 1, 1000, True),
          'silver_at': number(d, 'silver_at', 2, 200, True), 'gold_at': number(d, 'gold_at', 2, 200, True)}
     if None in f.values():
-        return None, 'Bigger orders, Silver and Gold: rewards must be ₹0 to ₹500, and orders 2 to 200.'
+        return None, 'Bigger orders, Silver, Gold and invites: rewards must be ₹0 to ₹500, orders 2 to 200, and friends in a month 1 to 1000.'
     if f['gold_at'] <= f['silver_at'] or f['gold_amount'] < f['silver_amount']:
         return None, 'Gold needs more orders than Silver, and its coupon may not be smaller.'
     raw, steps = d['order_steps'], []
@@ -86,9 +90,49 @@ def clean_plan(d):
     more, error = clean_part2(d, plan_json(rw.plan_now()))
     if error:
         return None, error
-    if f['min_order'] <= max([f['first_amount'], more['order_cap'], more['gold_amount']] + [Decimal(m['amount']) for m in steps]):
+    if f['min_order'] <= max([f['first_amount'], more['order_cap'], more['gold_amount'], more['invite_amount']] + [Decimal(m['amount']) for m in steps]):
         return None, 'The smallest food value must be more than the biggest reward.'
     return {**f, **more, 'milestones': steps}, None
+
+
+def invites_for(towns):
+    rows = Invite.objects.exclude(status='waiting').select_related('inviter', 'friend', 'order__vendor')
+    if towns is not None:
+        rows = rows.filter(town_q('order__vendor__town', towns))
+    return [*rows.filter(status='check')[:50], *rows.exclude(status='check')[:30]]        # the ones to check first
+
+
+def invite_json(i):
+    person = lambda u: {'name': u.full_name, 'phone': u.phone_number or ''}
+    return {'id': i.id, 'inviter': person(i.inviter), 'friend': person(i.friend), 'status': i.status, 'status_label': i.get_status_display(),
+            'why': i.why, 'decided_by': i.decided_by, 'amount': money(i.amount), 'order': i.order.order_number if i.order_id else '',
+            'town': i.order.vendor.town if i.order_id else '', 'at': i.created_at.isoformat()}
+
+
+class InviteActionView(AdminView):
+    """An invite that looks like one person with two accounts: give the rewards, or reject with a reason."""
+    permission_classes = [AdminPermission.require('promotions.manage')]
+
+    def post(self, request, invite_id, action):
+        me, reason = request.user, clean_reason(request.data)
+        if not me.is_super_admin:
+            return Response({'error': ONLY_SUPER}, status=403)
+        if action not in ('approve', 'reject'):
+            return Response({'error': 'Unknown action'}, status=400)
+        if len(reason) < 5:
+            return Response({'error': 'Please write a reason (at least 5 characters).'}, status=400)
+        with transaction.atomic():
+            i = Invite.objects.select_for_update().filter(id=invite_id).first()
+            if i is None or i.status != 'check':
+                return Response({'error': 'This invite is already decided.'}, status=409)
+            i.status, i.why, i.decided_by = 'due' if action == 'approve' else 'rejected', reason, name_of(me)
+            i.save(update_fields=['status', 'why', 'decided_by'])
+            audit(request, f'invite_{action}', entity='invite', entity_id=i.id, reason=reason, before={'status': 'check'}, after={'status': i.status})
+        if action == 'approve':
+            invites.give_waiting()
+        else:
+            invites.tell_rejected(i)
+        return Response({'ok': True})
 
 
 class RewardsView(AdminView):
@@ -108,7 +152,8 @@ class RewardsView(AdminView):
             'towns': [town_json(t.name, saved.get(t.name.lower())) for t in Town.objects.order_by('name') if me.sees_town(t.name)],
             'totals': totals,
             'recent': [{**rw.reward_json(r, now), 'buyer': r.buyer.full_name, 'phone': r.buyer.phone_number or ''} for r in rows[:50]],
-            'can_change': me.is_super_admin, 'part2': rw.part2(),
+            'can_change': me.is_super_admin, 'part2': rw.part2(), 'part3': invites.on(),
+            'invites': [invite_json(i) for i in invites_for(towns)],
         })
 
 

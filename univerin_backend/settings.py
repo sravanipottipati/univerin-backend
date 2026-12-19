@@ -348,6 +348,8 @@ MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 BUYER_REWARDS_ENABLED = os.environ.get('BUYER_REWARDS_ENABLED', 'False') == 'True'
 # Part 2: bigger orders, Silver and Gold. Needs the line above, or a test phone.
 BUYER_REWARDS_PART2_ENABLED = os.environ.get('BUYER_REWARDS_PART2_ENABLED', 'False') == 'True'
+# Part 3: invite a friend. The same.
+BUYER_REWARDS_PART3_ENABLED = os.environ.get('BUYER_REWARDS_PART3_ENABLED', 'False') == 'True'
 # Try them on a few buyers first, comma-separated like BILLING_V2_TEST_PHONES.
 BUYER_REWARDS_TEST_PHONES = tuple(p.strip() for p in os.environ.get('BUYER_REWARDS_TEST_PHONES', '').split(',') if p.strip())
 

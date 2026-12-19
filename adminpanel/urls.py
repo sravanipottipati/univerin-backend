@@ -52,6 +52,7 @@ urlpatterns = [
     path('feedback/<int:feedback_id>/<str:action>/', feedback.FeedbackActionView.as_view()),
     path('rewards/', buyer_rewards.RewardsView.as_view()),
     path('rewards/plan/', buyer_rewards.RewardPlanView.as_view()),
+    path('rewards/invites/<int:invite_id>/<str:action>/', buyer_rewards.InviteActionView.as_view()),
     path('rewards/town/', buyer_rewards.RewardTownView.as_view()),
     path('bonuses/', bonuses.BonusesView.as_view()),
     path('bonuses/plan/', bonuses.BonusPlanView.as_view()),

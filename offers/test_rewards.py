@@ -343,3 +343,111 @@ class RewardPart2Tests(RewardTests):
 # Keep only part 2's own tests in the second class.
 for _name in [n for n in vars(RewardTests) if n.startswith('test_') and n not in vars(RewardPart2Tests)]:
     setattr(RewardPart2Tests, _name, None)
+
+
+@override_settings(**ON, BUYER_REWARDS_PART3_ENABLED=True)
+class InviteTests(RewardTests):
+    """Invite a friend. The part 1 tests are not run again here."""
+
+    def setUp(self):
+        super().setUp()
+        self.friend = User.objects.create(full_name='Friend', phone_number='9000000611', user_type='buyer')
+        self.code = self.page()['code']
+
+    def as_user(self, user):
+        c = APIClient()
+        c.force_authenticate(user)
+        return c
+
+    def page(self, user=None):
+        return self.as_user(user or self.buyer).get('/api/offers/rewards/?town=Rajampet').data['invite']
+
+    def enter(self, user=None, code=None):
+        return self.as_user(user or self.friend).post('/api/offers/rewards/friend-code/', {'code': code or self.code}, format='json')
+
+    def invites(self, user=None):
+        return [(k, a) for k, _, a in self.got(user) if k.startswith('invite')]
+
+    def test_both_get_25_once_after_the_friends_order(self):
+        self.assertEqual(self.page()['code'], self.code)                       # the code stays the same
+        self.assertEqual(self.enter(code=f' {self.code.lower()} ').status_code, 200)
+        self.assertEqual((self.page()['joined'], self.invites()), (1, []))
+        self.deliver(buyer=self.friend, food=D('198.99'))
+        self.assertEqual(self.invites(self.friend), [])
+        o = self.deliver(buyer=self.friend, food=D('199'))
+        self.assertEqual((self.invites(self.friend), self.invites()), ([('invited', 25)], [('invite', 25)]))
+        rewards.on_delivered(o.pk); rewards.sweep(); self.deliver(buyer=self.friend)
+        self.assertEqual(BuyerReward.objects.filter(invite__isnull=False).count(), 2)
+        self.assertEqual(self.page()['rewarded'], 1)
+        self.assertEqual(D(self.quote()['coupon']['discount']), D('25'))       # the inviter can use it
+
+    def test_wrong_codes(self):
+        reason = lambda r: r.data.get('reason')
+        self.assertEqual(reason(self.enter(code='NOPE123')), 'wrong')
+        self.assertEqual(reason(self.enter(self.buyer)), 'own')
+        self.assertEqual(self.enter().status_code, 200)
+        self.assertEqual(reason(self.enter()), 'already')
+        self.assertEqual(reason(self.enter(self.buyer, self.page(self.friend)['code'])), 'circle')
+        old = User.objects.create(full_name='Old', phone_number='9000000612', user_type='buyer')
+        self.deliver(self.shop_b, buyer=old)
+        self.assertEqual(reason(self.enter(old)), 'not_new')
+        self.assertFalse(self.page(old)['can_enter'])
+
+    def test_off_by_itself(self):
+        with self.settings(BUYER_REWARDS_PART3_ENABLED=False):
+            self.assertIsNone(self.page())
+            self.assertEqual(self.enter().data['reason'], 'off')
+        self.enter()
+        with self.settings(BUYER_REWARDS_PART3_ENABLED=False):
+            self.deliver(buyer=self.friend); rewards.sweep()
+        self.assertEqual(self.invites(), [])
+
+    def test_same_place_is_checked_by_an_admin(self):
+        here = dict(delivery_latitude=17.412, delivery_longitude=78.4867)
+        self.deliver(**here)
+        self.enter()
+        self.deliver(buyer=self.friend, **here)
+        self.assertEqual(self.invites(), [])
+        boss = signed_in('super_admin', scope_all=True)
+        boss.credentials(HTTP_X_ADMIN_CSRF=boss.get(API + 'auth/me/').data['csrf'])
+        row = boss.get(API + 'rewards/').data['invites'][0]
+        self.assertEqual(row['status'], 'check')
+        from adminpanel.alerts import find_problems
+        self.assertTrue(any(k.startswith('invite:') for k in find_problems()))
+        url = f"{API}rewards/invites/{row['id']}/"
+        self.assertEqual(boss.post(url + 'approve/', {}, format='json').status_code, 400)
+        self.assertEqual(boss.post(url + 'approve/', {'reason': 'Same family'}, format='json').status_code, 200)
+        self.assertEqual((self.invites(), self.invites(self.friend)), ([('invite', 25)], [('invited', 25)]))
+        self.assertEqual(boss.post(url + 'reject/', {'reason': 'Too late'}, format='json').status_code, 409)
+
+    def test_budget_both_or_none_and_later(self):
+        RewardTown.objects.update(monthly_budget=D('60'))
+        self.enter()
+        self.deliver(buyer=self.friend)                              # ₹15 first order leaves ₹45, not enough for ₹50
+        self.assertEqual(self.invites() + self.invites(self.friend), [])
+        RewardTown.objects.update(monthly_budget=D('500'))
+        rewards.sweep(); rewards.sweep()
+        self.assertEqual((self.invites(), self.invites(self.friend)), ([('invite', 25)], [('invited', 25)]))
+
+    def test_month_limit_of_friends(self):
+        from .models import RewardPlan
+        RewardPlan.objects.create(milestones=[{'at': 3, 'amount': '20'}], invite_month_max=1)
+        self.enter(); self.deliver(buyer=self.friend)
+        second = User.objects.create(full_name='S', phone_number='9000000613', user_type='buyer')
+        self.enter(second); self.deliver(buyer=second)
+        self.assertEqual(len(self.invites()), 1)
+        rewards.sweep(rewards.month_start() + timedelta(days=32))
+        self.assertEqual(len(self.invites()), 2)
+
+    def test_full_refund(self):
+        self.enter()
+        o = self.deliver(buyer=self.friend)
+        Refund.objects.create(order=o, requested_by=self.friend, reason='x', status='approved', amount_paise=40000)
+        rewards.sweep(); rewards.sweep()
+        self.assertEqual(BuyerReward.objects.filter(invite__isnull=False, status='reversed').count(), 2)
+        self.deliver(buyer=self.friend)
+        self.assertEqual(self.got(status='active'), [])
+
+
+for _name in [n for n in vars(RewardTests) if n.startswith('test_') and n not in vars(InviteTests)]:
+    setattr(InviteTests, _name, None)

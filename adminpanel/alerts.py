@@ -161,6 +161,11 @@ def find_problems(now=None):
             title=f'{r.vendor.shop_name} wants Model {r.to_model} (now Model {r.from_model})',
             detail='Open the restaurant and approve or reject. It starts the next day.',
             town=r.vendor.town, entity='restaurant', entity_id=str(r.vendor_id))
+    # Invites that look like one person with two accounts.
+    from offers.models import Invite
+    for i in Invite.objects.filter(status='check').select_related('order__vendor', 'inviter'):
+        add(f'invite:{i.id}', kind='reward_budget', severity='info', title=f'Check an invite by {i.inviter.full_name or i.inviter.phone_number}',
+            detail='Open Buyer rewards, Invites, and approve or reject it.', town=i.order.vendor.town if i.order_id else '')
     # Offers asked for by a town admin.
     from offers.models import UniverinOffer
     for o in UniverinOffer.objects.filter(status='pending'):
