@@ -29,10 +29,11 @@ log = logging.getLogger(__name__)
 D0 = Decimal('0')
 # The founder's amounts; used until a Super Admin saves another plan.
 FOUNDER_PLAN = SimpleNamespace(pk=None, first_amount=Decimal('15'), cycle_days=60, min_order=Decimal('199'), valid_days=30,
-                               milestones=[{'at': 3, 'amount': '20'}, {'at': 5, 'amount': '30'}, {'at': 10, 'amount': '50'}],
+                               milestones=[{'at': 3, 'amount': '15'}, {'at': 5, 'amount': '20'}, {'at': 10, 'amount': '30'}],
                                order_steps=founder_order_steps(), order_cap=Decimal('15'), silver_at=5, silver_amount=Decimal('10'),
                                gold_at=12, gold_amount=Decimal('20'), level_days=90,
-                               invite_amount=Decimal('25'), invite_min=Decimal('199'), invite_month_max=10)
+                               invite_amount=Decimal('25'), invite_min=Decimal('199'), invite_month_max=10,
+                               birthday_amount=Decimal('50'), birthday_min=Decimal('499'), birthday_days=7)
 NOT_FOOD = ('vegetables', 'fruits', 'dairy', 'grocery', 'supermarket')
 CATCH_UP = timedelta(days=3)
 RETURNED_MIN = timedelta(days=3)      # a reward given back after a cancelled order stays usable at least this long
@@ -56,6 +57,8 @@ def plan_now():
 
 
 def town_row(town, lock=False):
+    from adminpanel.towns import canonical_town
+    town = canonical_town(town)                  # a village name, like Utukuru, is its town
     rows = RewardTown.objects.select_for_update() if lock else RewardTown.objects
     return rows.filter(town__iexact=(town or '').strip()).first()
 
@@ -207,10 +210,11 @@ def _give(town, occasion, plan, due, order, now):
     return made
 
 
-def make(town, buyer, kind, amount, plan, order, now, **more):
+def make(town, buyer, kind, amount, plan, order, now, min_order=None, days=None, **more):
     reward = BuyerReward.objects.create(
         code='RW' + ''.join(secrets.choice(ALPHABET) for _ in range(10)), buyer=buyer, town=town.town, kind=kind, amount=amount,
-        min_order=plan.min_order, plan_id=plan.pk, issued_at=now, expires_at=now + timedelta(days=plan.valid_days), **more)
+        min_order=plan.min_order if min_order is None else min_order, plan_id=plan.pk, issued_at=now,
+        expires_at=now + timedelta(days=days or plan.valid_days), **more)
     _log(reward, 'issued', order)
     return reward
 
@@ -218,7 +222,8 @@ def make(town, buyer, kind, amount, plan, order, now, **more):
 def _tell(reward):
     try:
         from orders.views import create_notification
-        create_notification(reward.buyer, 'reward', f'You got ₹{reward.amount:.0f} off',
+        title = f'Happy birthday! ₹{reward.amount:.0f} off for you' if reward.kind == 'birthday' else f'You got ₹{reward.amount:.0f} off'
+        create_notification(reward.buyer, 'reward', title,
                             f'Use it on your next food order of ₹{reward.min_order:.0f} or more before '
                             f'{timezone.localtime(reward.expires_at):%d %b %Y}. See Offers and rewards in your profile.')
     except Exception:
@@ -242,7 +247,8 @@ def name(reward):
     if reward.kind == 'repeat':
         return f'{reward.milestone} orders reward'
     return {'first': 'First order reward', 'order': 'Bigger order reward', 'silver': 'Silver reward', 'gold': 'Gold reward',
-            'invite': 'Friend invite reward', 'invited': 'Friend invite reward'}[reward.kind]
+            'invite': 'Friend invite reward', 'invited': 'Friend invite reward',
+            'birthday': 'Birthday reward'}[reward.kind]
 
 
 def find(code, buyer):
@@ -326,8 +332,9 @@ def sweep(now=None):
               .select_related('source_order__refund')):
         if _refunded(r.source_order):
             _take_back(r.pk, r.source_order)
-    from . import invites
+    from . import birthdays, invites
     invites.give_waiting(now)
+    birthdays.run(now)
     for oc in (RewardOccasion.objects.filter(removed_at__isnull=True, order__refund__status__in=('approved', 'processed'))
                .select_related('order__refund', 'order__vendor', 'order__pricing_breakdown', 'cycle')):
         if _refunded(oc.order):
@@ -387,7 +394,7 @@ def _remove(occasion, now):
         cycle = occasion.cycle
         done = cycle.occasions.filter(removed_at__isnull=True).count()
         for r in BuyerReward.objects.select_for_update().filter(cycle=cycle, status='active'):
-            if (r.kind == 'repeat' and r.milestone > done) or (r.kind not in ('repeat', 'invited') and r.occasion_id == occasion.pk):
+            if (r.kind == 'repeat' and r.milestone > done) or (r.kind not in ('repeat', 'invited', 'birthday') and r.occasion_id == occasion.pk):
                 if r.kind in ('silver', 'gold') and r.kind == level(cycle.buyer, plan_now(), now)[1]:
                     continue                     # still at that level without this order
                 _take_back(r.pk, order)
@@ -426,6 +433,6 @@ def for_buyer(buyer, town):
                     'first_amount': str(plan.first_amount), 'min_order': str(plan.min_order), 'valid_days': plan.valid_days,
                     **(_part2_json(buyer, plan, now) if part2() else {}),
                     'budget_over': budget(row, now)['left'] < min((Decimal(str(m['amount'])) for m in steps), default=D0)}
-    from . import invites
-    return {'enabled': bool(progress or rows), 'invite': invites.for_buyer(buyer, now) if progress else None, 'progress': progress, 'ready': sorted((r for r in rows if r['state'] == 'active'), key=lambda r: r['expires_at']),
+    from . import birthdays, invites
+    return {'enabled': bool(progress or rows), 'birthday': birthdays.for_buyer(buyer) if progress else None, 'invite': invites.for_buyer(buyer, now) if progress else None, 'progress': progress, 'ready': sorted((r for r in rows if r['state'] == 'active'), key=lambda r: r['expires_at']),
             'past': [r for r in rows if r['state'] != 'active']}

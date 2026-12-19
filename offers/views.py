@@ -391,3 +391,16 @@ class FriendCodeView(APIView):
         except CouponError as e:
             return Response({'error': str(e), 'reason': getattr(e, 'reason', '')}, status=400)
         return Response({'ok': True})
+
+
+class BirthdayView(APIView):
+    """POST {day, month}: saved once. The year is never asked."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        from .birthdays import save
+        try:
+            save(request.user, request.data.get('day'), request.data.get('month'))
+        except CouponError as e:
+            return Response({'error': str(e)}, status=400)
+        return Response({'ok': True})

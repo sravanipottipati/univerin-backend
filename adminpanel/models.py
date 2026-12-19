@@ -259,6 +259,11 @@ class Town(models.Model):
     district = models.CharField(max_length=80, blank=True, default='')
     status = models.CharField(max_length=12, choices=STATUSES, default=STATUS_LIVE)
     launched_on = models.DateField(null=True, blank=True)
+    # The town's area (founder, 19 Dec 2026): a village inside it, like Utukuru, belongs to this town.
+    latitude = models.FloatField(null=True, blank=True)
+    longitude = models.FloatField(null=True, blank=True)
+    radius_km = models.DecimalField(max_digits=4, decimal_places=1, null=True, blank=True)     # empty = no area set
+    villages = models.JSONField(default=list, blank=True)      # names counted as this town when there is no location
     created_at = models.DateTimeField(auto_now_add=True)
 
     class Meta:

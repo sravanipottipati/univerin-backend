@@ -84,7 +84,7 @@ class RewardTests(TestCase):
     def test_first_and_milestones_once_each_in_a_cycle(self):
         for n in range(1, 13):
             self.deliver()
-            want = [('first', 0, 15)] + [('repeat', m, a) for m, a in ((3, 20), (5, 30), (10, 50)) if n >= m]
+            want = [('first', 0, 15)] + [('repeat', m, a) for m, a in ((3, 15), (5, 20), (10, 30)) if n >= m]
             self.assertEqual(self.got(), sorted(want), n)
         self.assertEqual(RewardEvent.objects.filter(kind='issued').count(), 4)
         self.assertEqual(Notification.objects.filter(user=self.buyer, type='reward').count(), 4)
@@ -98,11 +98,11 @@ class RewardTests(TestCase):
     def test_a_new_cycle_starts_after_60_days(self):
         for d in (70, 69, 68):
             self.deliver(days_ago=d)
-        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 20)])
+        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 15)])
         self.deliver(); self.deliver()
         self.assertEqual(len(self.got()), 2)
         self.deliver()
-        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 20), ('repeat', 3, 20)])
+        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 15), ('repeat', 3, 15)])
 
     def test_model_b_unpaid_own_shop_and_old_customer(self):
         self.deliver(self.shop_b)
@@ -125,11 +125,11 @@ class RewardTests(TestCase):
     def test_budget_stops_new_rewards_and_keeps_given_ones(self):
         RewardTown.objects.update(monthly_budget=D('20'))
         self.deliver(); self.deliver(); self.deliver()
-        self.assertEqual(self.got(), [('first', 0, 15)])          # ₹20 for 3 orders does not fit in the ₹5 left
+        self.assertEqual(self.got(), [('first', 0, 15)])          # ₹15 for 3 orders does not fit in the ₹5 left
         self.assertEqual(D(self.quote()['coupon']['discount']), D('15'))
         RewardTown.objects.update(monthly_budget=D('500'))
         self.deliver()
-        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 20)])
+        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 15)])
 
     def test_town_off_switch_off_and_test_phone(self):
         RewardTown.objects.update(is_on=False)
@@ -160,7 +160,7 @@ class RewardTests(TestCase):
         rewards.sweep(); rewards.sweep()
         self.assertEqual(self.got(status='active'), [('first', 0, 15)])
         self.deliver()                                             # the third good order earns it again
-        self.assertEqual(self.got(status='active'), [('first', 0, 15), ('repeat', 3, 20)])
+        self.assertEqual(self.got(status='active'), [('first', 0, 15), ('repeat', 3, 15)])
 
     def test_expired_money_goes_back_to_the_budget(self):
         self.deliver()
@@ -247,13 +247,13 @@ class RewardTests(TestCase):
         self.assertEqual((r.status_code, r.data['town']['on']), (200, True), r.data)
         self.deliver()
         d = town.get(API + 'rewards/').data
-        self.assertEqual((d['can_change'], d['recent'][0]['amount'], d['plan']['milestones'][0]), (False, '15.00', {'at': 3, 'amount': '20'}))
+        self.assertEqual((d['can_change'], d['recent'][0]['amount'], d['plan']['milestones'][0]), (False, '15.00', {'at': 3, 'amount': '15'}))
         plan = {'first_amount': 25, 'min_order': 249, 'valid_days': 20, 'cycle_days': 60, 'milestones': [{'at': 2, 'amount': 10}], 'reason': 'Try more'}
         self.assertEqual(boss.post(API + 'rewards/plan/', {**plan, 'min_order': 20}, format='json').status_code, 400)
         self.assertEqual(town.post(API + 'rewards/plan/', plan, format='json').status_code, 403)
         self.assertEqual(boss.post(API + 'rewards/plan/', plan, format='json').status_code, 200)
         self.deliver(); self.deliver()
-        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 20)])       # a started cycle keeps its promise
+        self.assertEqual(self.got(), [('first', 0, 15), ('repeat', 3, 15)])       # a started cycle keeps its promise
         self.assertEqual(AuditLog.objects.filter(action__startswith='reward_').count(), 2)
 
     def test_budget_alert(self):
@@ -323,7 +323,7 @@ class RewardPart2Tests(RewardTests):
             self.deliver(food=D('350'))
         d = self.client.get('/api/offers/rewards/?town=Rajampet').data['progress']
         self.assertEqual((d['level']['name'], d['level']['count'], d['order_steps'][0]), ('silver', 5, {'min': 350, 'amount': '5'}))
-        self.assertEqual(D(self.quote()['coupon']['discount']), D('30'))       # the biggest one first
+        self.assertEqual(D(self.quote()['coupon']['discount']), D('20'))       # the biggest one first
         code = BuyerReward.objects.filter(kind='order').first().code
         self.assertEqual(self.quote(code)['coupon']['name'], 'Bigger order reward')
 
@@ -447,6 +447,43 @@ class InviteTests(RewardTests):
         self.assertEqual(BuyerReward.objects.filter(invite__isnull=False, status='reversed').count(), 2)
         self.deliver(buyer=self.friend)
         self.assertEqual(self.got(status='active'), [])
+
+
+    # ── Birthday ──
+    def birthday(self, d, user=None):
+        return self.as_user(user or self.buyer).post('/api/offers/rewards/birthday/', {'day': d.day, 'month': d.month}, format='json')
+
+    def test_birthday_reward_once_a_year(self):
+        day = timezone.localdate() + timedelta(days=20)
+        self.assertEqual(self.as_user(self.buyer).post('/api/offers/rewards/birthday/', {'day': 31, 'month': 2}, format='json').status_code, 400)
+        self.deliver()
+        self.assertEqual((self.birthday(day).status_code, self.birthday(day).status_code), (200, 400))       # saved once
+        self.birthday(day, self.friend)                                    # the friend has no order yet
+        noon = timezone.now() + timedelta(days=20)
+        rewards.sweep(noon - timedelta(days=1))
+        self.assertFalse(BuyerReward.objects.filter(kind='birthday').exists())
+        RewardTown.objects.update(monthly_budget=D('1000'))
+        rewards.sweep(noon); rewards.sweep(noon); rewards.sweep(noon + timedelta(days=1))
+        r = BuyerReward.objects.get(kind='birthday')
+        self.assertEqual((r.buyer, r.amount, r.min_order, (r.expires_at - r.issued_at).days), (self.buyer, D('50'), D('499'), 7))
+
+    def test_birthday_saved_too_late_waits_a_year(self):
+        self.deliver()
+        day = timezone.localdate() + timedelta(days=3)
+        self.birthday(day)
+        rewards.sweep(timezone.now() + timedelta(days=3))
+        self.assertFalse(BuyerReward.objects.filter(kind='birthday').exists())
+
+    def test_birthday_29_february(self):
+        from datetime import datetime
+        from .models import Birthday
+        self.deliver()
+        Birthday.objects.create(buyer=self.buyer, day=29, month=2)
+        Birthday.objects.update(created_at=timezone.make_aware(datetime(2026, 1, 1)))
+        rewards.sweep(timezone.make_aware(datetime(2027, 2, 27, 12)))
+        self.assertFalse(BuyerReward.objects.filter(kind='birthday').exists())
+        rewards.sweep(timezone.make_aware(datetime(2027, 2, 28, 12)))
+        self.assertEqual(BuyerReward.objects.filter(kind='birthday').count(), 1)
 
 
 for _name in [n for n in vars(RewardTests) if n.startswith('test_') and n not in vars(InviteTests)]:

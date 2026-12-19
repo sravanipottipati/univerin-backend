@@ -37,6 +37,7 @@ urlpatterns = [
     path('regions/<int:region_id>/', geography.RegionDetailView.as_view()),
     path('towns/', geography.TownsView.as_view()),
     path('towns/<int:town_id>/', geography.TownDetailView.as_view()),
+    path('towns/<int:town_id>/area/', geography.TownAreaView.as_view()),
     path('orders/', orders_admin.OrdersView.as_view()),
     path('orders/<uuid:order_id>/', orders_admin.OrderDetailView.as_view()),
     path('orders/<uuid:order_id>/notes/', orders_admin.OrderNoteView.as_view()),

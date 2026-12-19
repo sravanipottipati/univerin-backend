@@ -203,6 +203,9 @@ class RewardPlan(models.Model):
     invite_amount = _money(default=Decimal('25'))
     invite_min = _money(default=Decimal('199'))           # food value of the friend's order
     invite_month_max = models.PositiveSmallIntegerField(default=10)      # the most friends one buyer is rewarded for in a month
+    birthday_amount = _money(default=Decimal('50'))       # 0 = off
+    birthday_min = _money(default=Decimal('499'))         # food value to use it, so UNIVERIN does not lose on the order
+    birthday_days = models.PositiveSmallIntegerField(default=7)
     reason = models.CharField(max_length=300, blank=True, default='')
     created_by = models.CharField(max_length=120, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -243,6 +246,17 @@ class RewardOccasion(models.Model):
     removed_at = models.DateTimeField(null=True, blank=True)      # fully refunded later
 
 
+class Birthday(models.Model):
+    """Only the day and month. The year is never asked."""
+    buyer = models.OneToOneField('users.User', on_delete=models.CASCADE, related_name='birthday')
+    day = models.PositiveSmallIntegerField()
+    month = models.PositiveSmallIntegerField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        indexes = [models.Index(fields=['month', 'day'])]
+
+
 class InviteCode(models.Model):
     buyer = models.OneToOneField('users.User', on_delete=models.CASCADE, related_name='invite_code')
     code = models.CharField(max_length=12, unique=True)
@@ -271,7 +285,7 @@ class Invite(models.Model):
 class BuyerReward(models.Model):
     """A discount for one later order. It is never money: it cannot be sent, added to or taken out."""
     KINDS = (('first', 'First order'), ('repeat', 'Repeat orders'), ('order', 'Bigger order'), ('silver', 'Silver'), ('gold', 'Gold'),
-             ('invite', 'Invited a friend'), ('invited', 'Joined with a friend'))
+             ('invite', 'Invited a friend'), ('invited', 'Joined with a friend'), ('birthday', 'Birthday'))
     STATUSES = (('active', 'Not used yet'), ('used', 'Used'), ('expired', 'Expired'), ('reversed', 'Taken back'))
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     code = models.CharField(max_length=20, unique=True)
@@ -286,7 +300,7 @@ class BuyerReward(models.Model):
     invite = models.ForeignKey(Invite, on_delete=models.CASCADE, null=True, blank=True, related_name='rewards')
     occasion = models.ForeignKey(RewardOccasion, on_delete=models.CASCADE, related_name='rewards')
     source_order = models.ForeignKey('orders.Order', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')  # bigger order: the order it is for
-    month = models.CharField(max_length=7, blank=True, default='')                # Silver and Gold: 2026-12, one coupon a month
+    month = models.CharField(max_length=7, blank=True, default='')                # Silver and Gold: 2026-12, one coupon a month. Birthday: B2026
     status = models.CharField(max_length=10, choices=STATUSES, default='active')
     issued_at = models.DateTimeField()
     expires_at = models.DateTimeField()
@@ -304,6 +318,7 @@ class BuyerReward(models.Model):
             models.UniqueConstraint(fields=['source_order'], condition=models.Q(kind='order'), name='one_reward_per_big_order'),
             models.UniqueConstraint(fields=['buyer', 'month'], condition=models.Q(kind__in=('silver', 'gold')) & ~models.Q(status='reversed'),
                                     name='one_level_reward_per_month'),
+            models.UniqueConstraint(fields=['buyer', 'month'], condition=models.Q(kind='birthday'), name='one_birthday_reward_per_year'),
             models.UniqueConstraint(fields=['invite', 'kind'], condition=models.Q(invite__isnull=False), name='one_reward_each_per_invite'),
         ]
 

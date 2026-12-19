@@ -52,6 +52,9 @@ def erase_buyer_personal_data(user):
     user.wishlist.all().delete()
     user.notifications.all().delete()
     user.feedback.all().delete()
+    from offers.models import Birthday, Invite, InviteCode
+    for model, field in ((Birthday, 'buyer'), (InviteCode, 'buyer'), (Invite, 'friend'), (Invite, 'inviter')):
+        model.objects.filter(**{field: user}).delete()
     user.reset_otps.all().delete()
     user.push_notification_jobs.all().delete()
 

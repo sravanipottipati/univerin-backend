@@ -27,7 +27,8 @@ def plan_json(p):
             'min_order': str(p.min_order), 'valid_days': p.valid_days,
             'order_steps': p.order_steps, 'order_cap': str(p.order_cap), 'silver_at': p.silver_at, 'silver_amount': str(p.silver_amount),
             'gold_at': p.gold_at, 'gold_amount': str(p.gold_amount), 'level_days': p.level_days,
-            'invite_amount': str(p.invite_amount), 'invite_min': str(p.invite_min), 'invite_month_max': p.invite_month_max}
+            'invite_amount': str(p.invite_amount), 'invite_min': str(p.invite_min), 'invite_month_max': p.invite_month_max,
+            'birthday_amount': str(p.birthday_amount), 'birthday_min': str(p.birthday_min), 'birthday_days': p.birthday_days}
 
 
 def town_json(name, t):
@@ -48,16 +49,21 @@ def number(data, key, low, high, whole=False):
 def clean_part2(d, old):
     """Bigger orders, Silver and Gold. Anything not sent keeps its current value."""
     d = {**{k: old[k] for k in ('order_steps', 'order_cap', 'silver_at', 'silver_amount', 'gold_at', 'gold_amount',
-                              'invite_amount', 'invite_min', 'invite_month_max')},
+                              'invite_amount', 'invite_min', 'invite_month_max',
+                              'birthday_amount', 'birthday_min', 'birthday_days')},
          **{k: v for k, v in d.items() if v is not None}}
     f = {'order_cap': number(d, 'order_cap', 0, 500), 'silver_amount': number(d, 'silver_amount', 0, 500), 'gold_amount': number(d, 'gold_amount', 0, 500),
          'invite_amount': number(d, 'invite_amount', 0, 500), 'invite_min': number(d, 'invite_min', 0, 5000),
+         'birthday_amount': number(d, 'birthday_amount', 0, 500), 'birthday_min': number(d, 'birthday_min', 0, 5000),
+         'birthday_days': number(d, 'birthday_days', 1, 60, True),
          'invite_month_max': number(d, 'invite_month_max', 1, 1000, True),
          'silver_at': number(d, 'silver_at', 2, 200, True), 'gold_at': number(d, 'gold_at', 2, 200, True)}
     if None in f.values():
-        return None, 'Bigger orders, Silver, Gold and invites: rewards must be ₹0 to ₹500, orders 2 to 200, and friends in a month 1 to 1000.'
+        return None, 'Bigger orders, Silver, Gold and invites: rewards must be ₹0 to ₹500, orders 2 to 200, friends in a month 1 to 1000, and birthday days 1 to 60.'
     if f['gold_at'] <= f['silver_at'] or f['gold_amount'] < f['silver_amount']:
         return None, 'Gold needs more orders than Silver, and its coupon may not be smaller.'
+    if f['birthday_min'] <= f['birthday_amount']:
+        return None, 'Birthday: the smallest food value must be more than the reward.'
     raw, steps = d['order_steps'], []
     if not isinstance(raw, list) or len(raw) > 6 or not all(isinstance(s, dict) for s in raw):
         return None, 'Give at most 6 rows for bigger orders.'

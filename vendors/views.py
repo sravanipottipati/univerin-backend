@@ -79,7 +79,8 @@ class NearbyShopsView(APIView):
         # Swiggy style — if GPS available, skip town filter
         has_gps = request.query_params.get('lat') and request.query_params.get('lng')
         if town and not has_gps:
-            shops = shops.filter(town__icontains=town)
+            from adminpanel.towns import canonical_town
+            shops = shops.filter(town__icontains=canonical_town(town))
         if category:
             # Main category or one of the shop's extra categories (12 Dec 2026).
             shops = shops.filter(Q(category=category) | Q(extra_categories__icontains=f'"{category}"'))
