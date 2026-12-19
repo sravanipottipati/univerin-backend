@@ -88,6 +88,7 @@ class BatchingTests(TestCase):
 
     # ── point 5: same route ───────────────────────────────────────────────
     @ON
+    @override_settings(MULTI_DELIVERY_SAME_ROUTE_FIRST=True)
     def test_same_route_is_offered_first_and_accepted(self):
         first = self.order(self.a, 3, rider=self.rider)
         free = self.partner(0.3)                                     # free, and nearer to the shop
@@ -109,11 +110,26 @@ class BatchingTests(TestCase):
         self.assertTrue(free)
 
     @ON
-    @override_settings(MULTI_DELIVERY_SAME_ROUTE_FIRST=False)
-    def test_free_partner_first_when_sir_wants_that(self):
+    def test_free_partner_first_then_the_one_on_the_way(self):
+        """Sir's rule, 18 Dec 2026, and the default."""
         self.order(self.a, 3, rider=self.rider)
-        free = self.partner(0.3)
-        self.assertEqual(self.offer(self.order(self.b, 3.2)).delivery_partner_id, free.user_id)
+        free, new = self.partner(0.3), self.order(self.b, 3.2)
+        first = self.offer(new)
+        self.assertEqual((first.delivery_partner_id, first.kind), (free.user_id, 'normal'))
+        with self.captureOnCommitCallbacks(execute=True):
+            self.assertEqual(self.api(free).post(f'/api/dp/orders/{new.pk}/reject/').status_code, 200)
+        second = DeliveryOffer.objects.get(order=new, status='pending')
+        self.assertEqual((second.delivery_partner_id, second.kind), (self.rider.user_id, 'same_route'))
+
+    @ON
+    def test_the_one_on_the_way_is_asked_when_the_free_partner_is_silent(self):
+        self.order(self.a, 3, rider=self.rider)
+        free, new = self.partner(0.3), self.order(self.b, 3.2)
+        first = self.offer(new)
+        self.assertEqual(first.delivery_partner_id, free.user_id)
+        DeliveryOffer.objects.filter(pk=first.pk).update(expires_at=timezone.now() - timedelta(seconds=1))
+        expire_delivery_offer(first.pk)
+        self.assertEqual(DeliveryOffer.objects.get(order=new, status='pending').delivery_partner_id, self.rider.user_id)
 
     @ON
     def test_not_offered_when_other_way_not_ready_or_too_late(self):

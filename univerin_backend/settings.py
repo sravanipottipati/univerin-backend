@@ -357,5 +357,5 @@ MULTI_DELIVERY_MAX = int(os.environ.get('MULTI_DELIVERY_MAX', '3'))             
 MULTI_DELIVERY_MAX_DELAY_MIN = int(os.environ.get('MULTI_DELIVERY_MAX_DELAY_MIN', '10'))     # extra wait for a customer
 MULTI_DELIVERY_MAX_EXTRA_KM = float(os.environ.get('MULTI_DELIVERY_MAX_EXTRA_KM', '2'))      # "same route" means this much more
 MULTI_DELIVERY_ANY_ROUTE_AFTER_MIN = int(os.environ.get('MULTI_DELIVERY_ANY_ROUTE_AFTER_MIN', '3'))  # nobody took it
-# True: the partner already going that way is asked first. False: free partners first.
-MULTI_DELIVERY_SAME_ROUTE_FIRST = os.environ.get('MULTI_DELIVERY_SAME_ROUTE_FIRST', 'True') == 'True'
+# False: free partners are asked first, then the partner already going that way (sir, 18 Dec 2026).
+MULTI_DELIVERY_SAME_ROUTE_FIRST = os.environ.get('MULTI_DELIVERY_SAME_ROUTE_FIRST', 'False') == 'True'
