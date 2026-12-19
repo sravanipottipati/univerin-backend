@@ -51,6 +51,7 @@ def erase_buyer_personal_data(user):
     user.cart_items.all().delete()
     user.wishlist.all().delete()
     user.notifications.all().delete()
+    user.feedback.all().delete()
     user.reset_otps.all().delete()
     user.push_notification_jobs.all().delete()
 

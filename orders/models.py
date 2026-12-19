@@ -211,6 +211,7 @@ class Notification(models.Model):
         ('agreement',        'Agreement update'),
         ('food_ready',       'Food Ready'),
         ('order_update',     'Delivery update'),
+        ('feedback',         'Reply to feedback'),
     )
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

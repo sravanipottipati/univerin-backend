@@ -192,3 +192,24 @@ from users.deletion.reconciliation_models import (
     AccountDeletionReconciliationAudit,
     AutomaticDeletionVerificationAudit,
 )
+
+
+class Feedback(models.Model):
+    """What a buyer, restaurant or delivery partner told UNIVERIN from the app (users/feedback.py)."""
+    KINDS = (('idea', 'Idea'), ('problem', 'Problem'), ('praise', 'I like it'), ('other', 'Other'))
+    STATUSES = (('new', 'New'), ('done', 'Done'))
+    user        = models.ForeignKey(User, on_delete=models.CASCADE, related_name='feedback')
+    role        = models.CharField(max_length=20)                      # user_type when it was sent
+    town        = models.CharField(max_length=100, blank=True, default='', db_index=True)
+    kind        = models.CharField(max_length=10, choices=KINDS)
+    rating      = models.PositiveSmallIntegerField(null=True, blank=True)
+    message     = models.CharField(max_length=1000)
+    app_version = models.CharField(max_length=20, blank=True, default='')
+    status      = models.CharField(max_length=10, choices=STATUSES, default='new', db_index=True)
+    reply       = models.CharField(max_length=1000, blank=True, default='')
+    replied_by  = models.CharField(max_length=120, blank=True, default='')
+    replied_at  = models.DateTimeField(null=True, blank=True)
+    created_at  = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']

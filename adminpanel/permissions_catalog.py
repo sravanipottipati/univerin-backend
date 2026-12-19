@@ -21,6 +21,7 @@ PERMISSIONS = {
     'promotions.manage': 'Manage promotions and coupons',
     'commercial.manage': 'Propose commercial rule changes',
     'finance.view': 'See money reports', 'finance.manage': 'Settlements and payouts',
+    'feedback.view': 'See and answer feedback from the app',
     'reports.view': 'See reports', 'reports.export': 'Export data',
 }
 
@@ -31,12 +32,12 @@ ROLES = [
     ('regional_admin', 'Regional Admin', 10,
      AREA_VIEW + ['admins.view', 'admins.invite', 'restaurants.view', 'restaurants.manage', 'buyers.view',
                   'orders.view', 'orders.manage', 'partners.view', 'partners.manage', 'promotions.manage',
-                  'catalog.manage', 'commercial.manage', 'finance.view', 'reports.export'],
+                  'catalog.manage', 'commercial.manage', 'finance.view', 'feedback.view', 'reports.export'],
      'Runs the towns in assigned regions.'),
     ('town_admin', 'Town Admin', 20,
      AREA_VIEW + ['admins.view', 'admins.invite', 'restaurants.view', 'restaurants.manage', 'buyers.view',
                   'orders.view', 'orders.manage', 'partners.view', 'partners.manage', 'promotions.manage',
-                  'catalog.manage', 'finance.view'],
+                  'catalog.manage', 'finance.view', 'feedback.view'],
      'Runs assigned towns.'),
     ('restaurant_manager', 'Restaurant Manager', 30, AREA_VIEW + ['restaurants.view', 'restaurants.manage', 'orders.view'], ''),
     ('delivery_ops', 'Delivery Operations Manager', 30, AREA_VIEW + ['partners.view', 'partners.manage', 'orders.view', 'orders.manage'], ''),
