@@ -63,7 +63,9 @@ def create_notification(user, notif_type, title, message, order=None):
             )
 
             # Queue only; never make an Expo HTTP request here.
-            if notif_type != "delivery_offer":
+            # Offer messages reach the phone only if the buyer said yes; they always stay in the app's list.
+            from users.offer_messages import may_push
+            if notif_type != "delivery_offer" and may_push(user, notif_type):
                 queue_push_notification(
                     user=user,
                     title=title,

@@ -9,7 +9,10 @@ from . import admin_views
 from .feedback import FeedbackView
 from .phone_change_views import LoginNumberView
 
+from .offer_messages import OfferMessagesView
+
 urlpatterns = [
+    path('offer-messages/', OfferMessagesView.as_view()),
     # ─── AUTH ─────────────────────────────────────────────────────────────────
     path('register/',                            RegisterView.as_view(),           name='register'),
     path('firebase-login/',                      firebase_otp_login,               name='firebase-login'),

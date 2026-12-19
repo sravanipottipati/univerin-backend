@@ -213,3 +213,16 @@ class Feedback(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class OfferMessageChoice(models.Model):
+    """The buyer's yes or no to offer messages (founder's rewards specification, 2.4). Every change is a new row,
+    so we can show what was chosen and when. Order messages never depend on it."""
+    PLACES = (('ask', 'Asked on Home'), ('profile', 'Profile'))
+    user = models.ForeignKey(User, on_delete=models.CASCADE, related_name='offer_message_choices')
+    yes = models.BooleanField()
+    place = models.CharField(max_length=10, choices=PLACES)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
