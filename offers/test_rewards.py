@@ -39,13 +39,13 @@ class RewardTests(TestCase):
                                      status='approved', bank_account_number='1234567890', bank_ifsc_code='TEST0001234',
                                      latitude=17.3850, longitude=78.4867, pricing_model=model)
 
-    def deliver(self, shop=None, buyer=None, days_ago=0, model=None, **kw):
+    def deliver(self, shop=None, buyer=None, days_ago=0, model=None, food=D('375'), **kw):
         """A delivered order, through the same save() that the delivery partner's OTP uses."""
         shop = shop or self.shop
         o = Order.objects.create(buyer=buyer or self.buyer, vendor=shop, total_amount=D('400'), delivery_address='x',
                                  **{'payment_mode': 'online', 'payment_status': 'paid', **kw})
         OrderPricingBreakdown.objects.create(order=o, rules_version='t', engine_version='2', pricing_model=model or shop.pricing_model,
-                                             food_value=D('375'), food_taxable_value=D('375'), restaurant_gst=D('0'), distance_km=D('1'),
+                                             food_value=food, food_taxable_value=food, restaurant_gst=D('0'), distance_km=D('1'),
                                              **self.zero())
         o.delivered_at = timezone.now() - timedelta(days=days_ago) if days_ago else None
         o.status = 'delivered'
@@ -261,3 +261,85 @@ class RewardTests(TestCase):
         RewardTown.objects.update(monthly_budget=D('16'))
         self.deliver()
         self.assertEqual([p['title'] for p in find_problems().values() if p['kind'] == 'reward_budget'], ['Buyer rewards in Rajampet: 90% of the budget is used'])
+
+
+@override_settings(**ON, BUYER_REWARDS_PART2_ENABLED=True)
+class RewardPart2Tests(RewardTests):
+    """Bigger orders, Silver and Gold. The helpers are shared; the part 1 tests run only once, above."""
+
+    def amounts(self, *kinds):
+        return sorted((r.kind, int(r.amount)) for r in BuyerReward.objects.filter(buyer=self.buyer, kind__in=kinds).exclude(status='reversed'))
+
+    def test_part2_is_off_by_itself(self):
+        with self.settings(BUYER_REWARDS_PART2_ENABLED=False):
+            for _ in range(6):
+                self.deliver(food=D('800'))
+            rewards.sweep()
+            self.assertEqual(self.amounts('order', 'silver', 'gold'), [])
+            self.assertNotIn('level', self.client.get('/api/offers/rewards/?town=Rajampet').data['progress'])
+
+    def test_order_value_limits(self):
+        for food, want in (('349.99', 0), ('350', 5), ('499.99', 5), ('500', 10), ('749.99', 10), ('750', 15), ('3000', 15)):
+            BuyerReward.objects.all().delete()
+            o = self.deliver(food=D(food))
+            self.assertEqual(sum(a for _, a in self.amounts('order')), want, food)
+            rewards.on_delivered(o.pk); rewards.sweep()
+            self.assertLessEqual(len(self.amounts('order')), 1)
+
+    def test_multi_shop_each_shop_alone_and_15_in_all(self):
+        with patch.object(rewards, '_key', lambda o: 'multi:1'):
+            for food in ('180', '120', '80'):
+                self.deliver(food=D(food))
+            self.assertEqual(self.amounts('order'), [])                # ₹380 together does not count
+            for food in ('500', '500', '900'):
+                self.deliver(food=D(food))
+        self.assertEqual(self.amounts('order'), [('order', 5), ('order', 10)])
+        self.assertEqual(RewardOccasion.objects.count(), 1)
+
+    def test_silver_then_gold_once_a_month(self):
+        for n in range(1, 13):
+            self.deliver(food=D('100'))
+            self.assertEqual(self.amounts('silver', 'gold'), [('silver', 10)] if n >= 5 else [], n)
+        rewards.sweep(); rewards.sweep()
+        self.assertEqual(self.amounts('silver', 'gold'), [('silver', 10)])
+        later = (timezone.localtime().replace(day=1) + timedelta(days=32)).replace(day=2)
+        rewards.sweep(later); rewards.sweep(later)                    # next month, without a new order
+        self.assertEqual(self.amounts('silver', 'gold'), [('gold', 20), ('silver', 10)])
+        rewards.sweep(timezone.now() + timedelta(days=120))           # the 90 days are over
+        self.assertEqual(len(self.amounts('silver', 'gold')), 2)
+
+    def test_refund_takes_back_its_own_reward(self):
+        orders = [self.deliver(food=D('500')) for _ in range(5)]
+        self.assertEqual(len(self.amounts('order')), 5)
+        self.assertEqual(self.amounts('silver'), [('silver', 10)])
+        Refund.objects.create(order=orders[4], requested_by=self.buyer, reason='x', status='approved', amount_paise=40000)
+        rewards.sweep()
+        self.assertEqual((len(self.amounts('order')), self.amounts('silver')), (4, []))
+        self.deliver(food=D('100'))
+        self.assertEqual(self.amounts('silver'), [('silver', 10)])
+
+    def test_buyer_page_and_checkout(self):
+        for _ in range(5):
+            self.deliver(food=D('350'))
+        d = self.client.get('/api/offers/rewards/?town=Rajampet').data['progress']
+        self.assertEqual((d['level']['name'], d['level']['count'], d['order_steps'][0]), ('silver', 5, {'min': 350, 'amount': '5'}))
+        self.assertEqual(D(self.quote()['coupon']['discount']), D('30'))       # the biggest one first
+        code = BuyerReward.objects.filter(kind='order').first().code
+        self.assertEqual(self.quote(code)['coupon']['name'], 'Bigger order reward')
+
+    def test_admin_changes_part_2(self):
+        boss = signed_in('super_admin', scope_all=True)
+        boss.credentials(HTTP_X_ADMIN_CSRF=boss.get(API + 'auth/me/').data['csrf'])
+        plan = {**boss.get(API + 'rewards/').data['plan'], 'reason': 'Less for launch'}
+        post = lambda **kw: boss.post(API + 'rewards/plan/', {**plan, **kw}, format='json').status_code
+        self.assertEqual(post(gold_at=5), 400)
+        self.assertEqual(post(order_steps=[{'min': 500, 'amount': 10}, {'min': 400, 'amount': 15}]), 400)
+        self.assertEqual(post(order_steps=[], silver_amount=0, gold_amount=0), 200)
+        for _ in range(5):
+            self.deliver(food=D('800'))
+        self.assertEqual(self.amounts('order', 'silver', 'gold'), [])
+
+
+# Keep only part 2's own tests in the second class.
+for _name in [n for n in vars(RewardTests) if n.startswith('test_') and n not in vars(RewardPart2Tests)]:
+    setattr(RewardPart2Tests, _name, None)

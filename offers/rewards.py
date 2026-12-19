@@ -1,4 +1,7 @@
-"""Buyer rewards, part 1: first order and repeat orders (founder's specification, 19 Dec 2026).
+"""Buyer rewards (founder's specification, 19 Dec 2026).
+
+Part 1: first order and repeat orders. Part 2: bigger orders, and Silver and Gold coupons;
+it has its own switch, BUYER_REWARDS_PART2_ENABLED.
 
 A reward is a discount on one later order, paid by UNIVERIN. Only delivered and paid food orders
 from Model A restaurants count, in towns the Super Admin switched on. One payment counts once,
@@ -19,14 +22,16 @@ from django.db import transaction
 from django.db.models import Q, Sum
 from django.utils import timezone
 
-from .models import BuyerReward, RewardCycle, RewardEvent, RewardOccasion, RewardPlan, RewardTown
+from .models import BuyerReward, RewardCycle, RewardEvent, RewardOccasion, RewardPlan, RewardTown, founder_order_steps
 from .service import CouponError, money
 
 log = logging.getLogger(__name__)
 D0 = Decimal('0')
 # The founder's amounts; used until a Super Admin saves another plan.
 FOUNDER_PLAN = SimpleNamespace(pk=None, first_amount=Decimal('15'), cycle_days=60, min_order=Decimal('199'), valid_days=30,
-                               milestones=[{'at': 3, 'amount': '20'}, {'at': 5, 'amount': '30'}, {'at': 10, 'amount': '50'}])
+                               milestones=[{'at': 3, 'amount': '20'}, {'at': 5, 'amount': '30'}, {'at': 10, 'amount': '50'}],
+                               order_steps=founder_order_steps(), order_cap=Decimal('15'), silver_at=5, silver_amount=Decimal('10'),
+                               gold_at=12, gold_amount=Decimal('20'), level_days=90)
 NOT_FOOD = ('vegetables', 'fruits', 'dairy', 'grocery', 'supermarket')
 CATCH_UP = timedelta(days=3)
 RETURNED_MIN = timedelta(days=3)      # a reward given back after a cancelled order stays usable at least this long
@@ -39,6 +44,10 @@ def enabled(user):
         return False
     return (getattr(settings, 'BUYER_REWARDS_ENABLED', False)
             or user.phone_number in getattr(settings, 'BUYER_REWARDS_TEST_PHONES', ()))
+
+
+def part2():
+    return getattr(settings, 'BUYER_REWARDS_PART2_ENABLED', False)
 
 
 def plan_now():
@@ -115,9 +124,12 @@ def on_delivered(order_id, now=None):
         town = town_row(order.vendor.town, lock=True)          # one at a time in a town: budget and milestones stay right
         if town is None or not town.is_on or town.on_since is None or order.delivered_at < town.on_since:
             return []
-        if RewardOccasion.objects.filter(key=_key(order)).exists():
-            return []
         plan, at = plan_now(), order.delivered_at
+        known = RewardOccasion.objects.select_related('cycle', 'cycle__buyer').filter(key=_key(order)).first()
+        if known:
+            # Already counted. Another shop's food in the same payment can still earn its own bigger-order reward.
+            made = _give(town, known, plan, _bigger_order(known, plan, order), order, now) if known.removed_at is None else []
+            return _told(made)
         cycle = RewardCycle.objects.filter(buyer=order.buyer, town=town.town, starts_at__lte=at, ends_at__gt=at).first()
         if cycle is None:
             ends = at + timedelta(days=plan.cycle_days)
@@ -126,9 +138,45 @@ def on_delivered(order_id, now=None):
                                                ends_at=min(ends, later.starts_at) if later else ends)
         occasion = RewardOccasion.objects.create(key=_key(order), cycle=cycle, order=order, counted_at=at)
         made = _give_due(town, cycle, occasion, plan, order, now)
+    return _told(made)
+
+
+def _told(made):
     for r in made:
-        _tell(r)
+        transaction.on_commit(lambda r=r: _tell(r))
     return made
+
+
+def _bigger_order(occasion, plan, order):
+    """By this shop's own food value, after the shop's discount and before GST. Values of two shops are never added up."""
+    if not part2() or BuyerReward.objects.filter(kind='order', source_order=order).exists():
+        return []
+    value = order.pricing_breakdown.food_taxable_value
+    amount = max((Decimal(str(s['amount'])) for s in plan.order_steps if value >= s['min']), default=D0)
+    given = occasion.rewards.filter(kind='order').exclude(status='reversed').aggregate(s=Sum('amount'))['s'] or D0
+    amount = min(amount, plan.order_cap - given)
+    return [('order', 0, amount)] if amount > 0 else []
+
+
+def level(buyer, plan, now):
+    """(successful payments in the last 90 days, 'gold' / 'silver' / '')."""
+    n = RewardOccasion.objects.filter(cycle__buyer=buyer, removed_at__isnull=True, counted_at__gt=now - timedelta(days=plan.level_days)).count()
+    return n, 'gold' if n >= plan.gold_at else 'silver' if n >= plan.silver_at else ''
+
+
+def _level_coupon(buyer, plan, now):
+    """One coupon in a calendar month, by the level when it is given."""
+    if not part2():
+        return []
+    name = level(buyer, plan, now)[1]
+    amount = {'gold': plan.gold_amount, 'silver': plan.silver_amount}.get(name, D0)
+    if amount <= 0 or BuyerReward.objects.filter(buyer=buyer, month=_month(now)).exclude(status='reversed').exists():
+        return []
+    return [(name, 0, Decimal(amount))]
+
+
+def _month(now):
+    return f'{timezone.localtime(now):%Y-%m}'
 
 
 def _give_due(town, cycle, occasion, plan, order, now):
@@ -139,13 +187,20 @@ def _give_due(town, cycle, occasion, plan, order, now):
     done = cycle.occasions.filter(removed_at__isnull=True).count()
     have = set(cycle.rewards.filter(kind='repeat').exclude(status='reversed').values_list('milestone', flat=True))
     due += [('repeat', m['at'], Decimal(str(m['amount']))) for m in cycle.milestones if m['at'] <= done and m['at'] not in have]
-    left, made = budget(town, now)['left'], []
+    due += _level_coupon(cycle.buyer, plan, now) + _bigger_order(occasion, plan, order)
+    return _give(town, occasion, plan, due, order, now)
+
+
+def _give(town, occasion, plan, due, order, now):
+    left, made = budget(town, now)['left'] if due else D0, []
+    cycle = occasion.cycle
     for kind, milestone, amount in due:
         if amount > left:
             continue          # budget used up: a milestone is given with the next order once there is budget again
         reward = BuyerReward.objects.create(
             code='RW' + ''.join(secrets.choice(ALPHABET) for _ in range(10)), buyer=cycle.buyer, town=town.town, kind=kind,
             milestone=milestone, amount=amount, min_order=plan.min_order, plan_id=plan.pk, cycle=cycle, occasion=occasion,
+            source_order=order if kind == 'order' else None, month=_month(now) if kind in ('silver', 'gold') else '',
             issued_at=now, expires_at=now + timedelta(days=plan.valid_days))
         _log(reward, 'issued', order)
         left -= amount
@@ -177,7 +232,9 @@ def headline(reward):
 
 
 def name(reward):
-    return 'First order reward' if reward.kind == 'first' else f'{reward.milestone} orders reward'
+    if reward.kind == 'repeat':
+        return f'{reward.milestone} orders reward'
+    return {'first': 'First order reward', 'order': 'Bigger order reward', 'silver': 'Silver reward', 'gold': 'Gold reward'}[reward.kind]
 
 
 def find(code, buyer):
@@ -252,8 +309,15 @@ def sweep(now=None):
         known = set(RewardOccasion.objects.filter(cycle__town=town.town, counted_at__gte=now - CATCH_UP - timedelta(days=1))
                     .values_list('key', flat=True))
         for o in rows:
-            if _key(o) not in known:
+            if _key(o) not in known or (part2() and o.multi_checkout_id):
                 delivered_soon(o.pk)
+        if part2():
+            _monthly_levels(town, now)
+    # A bigger order that was fully refunded: its own reward goes, also when another shop's food in that payment was fine.
+    for r in (BuyerReward.objects.filter(kind='order', status='active', source_order__refund__status__in=('approved', 'processed'))
+              .select_related('source_order__refund')):
+        if _refunded(r.source_order):
+            _take_back(r.pk, r.source_order)
     for oc in (RewardOccasion.objects.filter(removed_at__isnull=True, order__refund__status__in=('approved', 'processed'))
                .select_related('order__refund', 'order__vendor', 'order__pricing_breakdown', 'cycle')):
         if _refunded(oc.order):
@@ -263,6 +327,32 @@ def sweep(now=None):
             r.status = 'expired'
             r.save(update_fields=['status'])
             _log(r, 'expired')
+
+
+def _monthly_levels(town, now):
+    """Silver and Gold buyers get the month's coupon without waiting for their next order."""
+    plan = plan_now()
+    last = {}                  # the buyer's latest counted payment, in any town
+    for oc in (RewardOccasion.objects.filter(removed_at__isnull=True, counted_at__gt=now - timedelta(days=plan.level_days))
+               .exclude(cycle__buyer__rewards__in=BuyerReward.objects.filter(month=_month(now)).exclude(status='reversed'))
+               .select_related('cycle__buyer', 'order').order_by('counted_at')):
+        last[oc.cycle.buyer_id] = (last.get(oc.cycle.buyer_id, (0,))[0] + 1, oc)
+    for n, oc in last.values():
+        if n < min(plan.silver_at, plan.gold_at) or oc.cycle.town != town.town or not enabled(oc.cycle.buyer):
+            continue
+        with transaction.atomic():
+            locked = town_row(town.town, lock=True)
+            made = _give(locked, oc, plan, _level_coupon(oc.cycle.buyer, plan, now), oc.order, now)
+            _told(made)
+
+
+def _take_back(reward_id, order):
+    with transaction.atomic():
+        r = BuyerReward.objects.select_for_update().get(pk=reward_id)
+        if r.status == 'active':
+            r.status = 'reversed'
+            r.save(update_fields=['status'])
+            _log(r, 'reversed', order, 'The order was fully refunded.')
 
 
 def _remove(occasion, now):
@@ -285,10 +375,10 @@ def _remove(occasion, now):
         cycle = occasion.cycle
         done = cycle.occasions.filter(removed_at__isnull=True).count()
         for r in BuyerReward.objects.select_for_update().filter(cycle=cycle, status='active'):
-            if (r.kind == 'first' and r.occasion_id == occasion.pk) or (r.kind == 'repeat' and r.milestone > done):
-                r.status = 'reversed'
-                r.save(update_fields=['status'])
-                _log(r, 'reversed', order, 'The order was fully refunded.')
+            if (r.kind == 'repeat' and r.milestone > done) or (r.kind != 'repeat' and r.occasion_id == occasion.pk):
+                if r.kind in ('silver', 'gold') and r.kind == level(cycle.buyer, plan_now(), now)[1]:
+                    continue                     # still at that level without this order
+                _take_back(r.pk, order)
 
 
 # ── What the buyer sees ───────────────────────────────────────────────────
@@ -297,6 +387,14 @@ def reward_json(r, now):
     return {'code': r.code, 'kind': r.kind, 'milestone': r.milestone, 'amount': str(r.amount), 'min_order': str(r.min_order), 'town': r.town,
             'state': state, 'issued_at': r.issued_at.isoformat(), 'expires_at': r.expires_at.isoformat(),
             'used_at': r.used_at and r.used_at.isoformat(), 'used_order': r.used_order.order_number if r.used_order_id else None}
+
+
+def _part2_json(buyer, plan, now):
+    n, name = level(buyer, plan, now)
+    return {'order_steps': [{'min': s['min'], 'amount': str(s['amount'])} for s in plan.order_steps] if plan.order_cap > 0 else [],
+            'order_cap': str(plan.order_cap),
+            'level': {'name': name, 'count': n, 'days': plan.level_days, 'silver_at': plan.silver_at, 'silver_amount': str(plan.silver_amount),
+                      'gold_at': plan.gold_at, 'gold_amount': str(plan.gold_amount)} if plan.silver_amount > 0 or plan.gold_amount > 0 else None}
 
 
 def for_buyer(buyer, town):
@@ -314,6 +412,7 @@ def for_buyer(buyer, town):
         progress = {'town': row.town, 'done': done, 'ends_at': cycle and cycle.ends_at.isoformat(), 'cycle_days': plan.cycle_days,
                     'steps': [{'at': m['at'], 'amount': str(m['amount']), 'got': m['at'] in have} for m in steps],
                     'first_amount': str(plan.first_amount), 'min_order': str(plan.min_order), 'valid_days': plan.valid_days,
+                    **(_part2_json(buyer, plan, now) if part2() else {}),
                     'budget_over': budget(row, now)['left'] < min((Decimal(str(m['amount'])) for m in steps), default=D0)}
     return {'enabled': bool(progress or rows), 'progress': progress, 'ready': sorted((r for r in rows if r['state'] == 'active'), key=lambda r: r['expires_at']),
             'past': [r for r in rows if r['state'] != 'active']}

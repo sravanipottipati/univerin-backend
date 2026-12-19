@@ -24,7 +24,9 @@ ONLY_SUPER = 'Only the Super Admin can change buyer rewards.'
 
 def plan_json(p):
     return {'first_amount': str(p.first_amount), 'milestones': p.milestones, 'cycle_days': p.cycle_days,
-            'min_order': str(p.min_order), 'valid_days': p.valid_days}
+            'min_order': str(p.min_order), 'valid_days': p.valid_days,
+            'order_steps': p.order_steps, 'order_cap': str(p.order_cap), 'silver_at': p.silver_at, 'silver_amount': str(p.silver_amount),
+            'gold_at': p.gold_at, 'gold_amount': str(p.gold_amount), 'level_days': p.level_days}
 
 
 def town_json(name, t):
@@ -40,6 +42,29 @@ def number(data, key, low, high, whole=False):
     if not v.is_finite() or not low <= v <= high or (whole and v != int(v)):
         return None
     return int(v) if whole else v.quantize(Decimal('0.01'))
+
+
+def clean_part2(d, old):
+    """Bigger orders, Silver and Gold. Anything not sent keeps its current value."""
+    d = {**{k: old[k] for k in ('order_steps', 'order_cap', 'silver_at', 'silver_amount', 'gold_at', 'gold_amount')},
+         **{k: v for k, v in d.items() if v is not None}}
+    f = {'order_cap': number(d, 'order_cap', 0, 500), 'silver_amount': number(d, 'silver_amount', 0, 500), 'gold_amount': number(d, 'gold_amount', 0, 500),
+         'silver_at': number(d, 'silver_at', 2, 200, True), 'gold_at': number(d, 'gold_at', 2, 200, True)}
+    if None in f.values():
+        return None, 'Bigger orders, Silver and Gold: rewards must be ₹0 to ₹500, and orders 2 to 200.'
+    if f['gold_at'] <= f['silver_at'] or f['gold_amount'] < f['silver_amount']:
+        return None, 'Gold needs more orders than Silver, and its coupon may not be smaller.'
+    raw, steps = d['order_steps'], []
+    if not isinstance(raw, list) or len(raw) > 6 or not all(isinstance(s, dict) for s in raw):
+        return None, 'Give at most 6 rows for bigger orders.'
+    for s in raw:
+        low, amount = number(s, 'min', 50, 10000, True), number(s, 'amount', 1, 500)
+        if low is None or amount is None:
+            return None, 'Bigger orders: food value must be ₹50 to ₹10,000, and the reward ₹1 to ₹500.'
+        if steps and (low <= steps[-1]['min'] or amount < Decimal(steps[-1]['amount'])):
+            return None, 'Bigger orders: the food value must go up from row to row, and the reward may not go down.'
+        steps.append({'min': low, 'amount': f'{amount.normalize():f}'})
+    return {**f, 'order_steps': steps}, None
 
 
 def clean_plan(d):
@@ -58,9 +83,12 @@ def clean_plan(d):
         if steps and at <= steps[-1]['at']:
             return None, 'The number of orders must go up from row to row.'
         steps.append({'at': at, 'amount': f'{amount.normalize():f}'})
-    if f['min_order'] <= max([f['first_amount']] + [Decimal(m['amount']) for m in steps]):
+    more, error = clean_part2(d, plan_json(rw.plan_now()))
+    if error:
+        return None, error
+    if f['min_order'] <= max([f['first_amount'], more['order_cap'], more['gold_amount']] + [Decimal(m['amount']) for m in steps]):
         return None, 'The smallest food value must be more than the biggest reward.'
-    return {**f, 'milestones': steps}, None
+    return {**f, **more, 'milestones': steps}, None
 
 
 class RewardsView(AdminView):
@@ -80,7 +108,7 @@ class RewardsView(AdminView):
             'towns': [town_json(t.name, saved.get(t.name.lower())) for t in Town.objects.order_by('name') if me.sees_town(t.name)],
             'totals': totals,
             'recent': [{**rw.reward_json(r, now), 'buyer': r.buyer.full_name, 'phone': r.buyer.phone_number or ''} for r in rows[:50]],
-            'can_change': me.is_super_admin,
+            'can_change': me.is_super_admin, 'part2': rw.part2(),
         })
 
 

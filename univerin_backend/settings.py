@@ -346,6 +346,8 @@ MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
 # Buyer rewards (founder, 19 Dec 2026). They also need the new billing, and a town switched on in the admin website.
 BUYER_REWARDS_ENABLED = os.environ.get('BUYER_REWARDS_ENABLED', 'False') == 'True'
+# Part 2: bigger orders, Silver and Gold. Needs the line above, or a test phone.
+BUYER_REWARDS_PART2_ENABLED = os.environ.get('BUYER_REWARDS_PART2_ENABLED', 'False') == 'True'
 # Try them on a few buyers first, comma-separated like BILLING_V2_TEST_PHONES.
 BUYER_REWARDS_TEST_PHONES = tuple(p.strip() for p in os.environ.get('BUYER_REWARDS_TEST_PHONES', '').split(',') if p.strip())
 

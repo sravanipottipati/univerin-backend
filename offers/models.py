@@ -173,6 +173,10 @@ class UniverinOfferUse(models.Model):
 
 
 # ── Buyer rewards, part 1 (founder's Buyer Rewards specification, 19 Dec 2026) ──
+def founder_order_steps():
+    return [{'min': 350, 'amount': '5'}, {'min': 500, 'amount': '10'}, {'min': 750, 'amount': '15'}]
+
+
 class RewardPlan(models.Model):
     """One version of the reward amounts. Never edited: a change is a new row, and rewards keep the version they came from."""
     first_amount = _money(default=Decimal('15'))          # 0 = no first-order reward
@@ -180,6 +184,14 @@ class RewardPlan(models.Model):
     cycle_days = models.PositiveSmallIntegerField(default=60)
     min_order = _money(default=Decimal('199'))            # food value before GST, to use a reward
     valid_days = models.PositiveSmallIntegerField(default=30)
+    # Part 2: bigger orders (by each shop's food value) and Silver / Gold.
+    order_steps = models.JSONField(default=founder_order_steps, blank=True)   # [] = off
+    order_cap = _money(default=Decimal('15'))             # the most for one payment, even with many shops
+    silver_at = models.PositiveSmallIntegerField(default=5)
+    silver_amount = _money(default=Decimal('10'))         # 0 = off
+    gold_at = models.PositiveSmallIntegerField(default=12)
+    gold_amount = _money(default=Decimal('20'))
+    level_days = models.PositiveSmallIntegerField(default=90)
     reason = models.CharField(max_length=300, blank=True, default='')
     created_by = models.CharField(max_length=120, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
@@ -222,7 +234,7 @@ class RewardOccasion(models.Model):
 
 class BuyerReward(models.Model):
     """A discount for one later order. It is never money: it cannot be sent, added to or taken out."""
-    KINDS = (('first', 'First order'), ('repeat', 'Repeat orders'))
+    KINDS = (('first', 'First order'), ('repeat', 'Repeat orders'), ('order', 'Bigger order'), ('silver', 'Silver'), ('gold', 'Gold'))
     STATUSES = (('active', 'Not used yet'), ('used', 'Used'), ('expired', 'Expired'), ('reversed', 'Taken back'))
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     code = models.CharField(max_length=20, unique=True)
@@ -235,6 +247,8 @@ class BuyerReward(models.Model):
     plan = models.ForeignKey(RewardPlan, on_delete=models.PROTECT, null=True, blank=True)      # empty = the founder's first amounts
     cycle = models.ForeignKey(RewardCycle, on_delete=models.CASCADE, related_name='rewards')
     occasion = models.ForeignKey(RewardOccasion, on_delete=models.CASCADE, related_name='rewards')
+    source_order = models.ForeignKey('orders.Order', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')  # bigger order: the order it is for
+    month = models.CharField(max_length=7, blank=True, default='')                # Silver and Gold: 2026-12, one coupon a month
     status = models.CharField(max_length=10, choices=STATUSES, default='active')
     issued_at = models.DateTimeField()
     expires_at = models.DateTimeField()
@@ -249,6 +263,9 @@ class BuyerReward(models.Model):
                                     name='one_first_reward_per_buyer'),
             models.UniqueConstraint(fields=['cycle', 'milestone'], condition=models.Q(kind='repeat') & ~models.Q(status='reversed'),
                                     name='one_reward_per_milestone'),
+            models.UniqueConstraint(fields=['source_order'], condition=models.Q(kind='order'), name='one_reward_per_big_order'),
+            models.UniqueConstraint(fields=['buyer', 'month'], condition=models.Q(kind__in=('silver', 'gold')) & ~models.Q(status='reversed'),
+                                    name='one_level_reward_per_month'),
         ]
 
 
