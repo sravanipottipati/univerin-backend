@@ -1,6 +1,7 @@
 from .views import VendorRequestDeliveryView, CodCheckoutStatusView, AddPrepTimeView, FoodReadyView
 from django.urls import path
 from . import multi_shop_payment as multi
+from .again import OrderAgainAddView, OrderAgainView
 from .views import RefundRequestView, AdminRefundView
 from .payment_views import payment_failed, create_razorpay_only, place_order_after_payment, razorpay_checkout_status, recover_razorpay_checkout
 from .views import (ClearNotificationsView,submit_return, PlaceOrderView, BuyerOrdersView,
@@ -18,6 +19,8 @@ urlpatterns = [
     # ─── ORDERS ───────────────────────────────────────────────────────────────
     path('cod/checkout-status/', CodCheckoutStatusView.as_view(), name='cod-checkout-status'),
     path('place/',                               PlaceOrderView.as_view(),           name='place-order'),
+    path('again/',                               OrderAgainView.as_view(),           name='order-again'),
+    path('again/<uuid:order_id>/',               OrderAgainAddView.as_view(),        name='order-again-add'),
     path('mine/',                                BuyerOrdersView.as_view(),          name='buyer-orders'),
     path('vendor/',                              VendorOrdersView.as_view(),         name='vendor-orders'),
     path('<uuid:order_id>/',                     OrderDetailView.as_view(),          name='order-detail'),

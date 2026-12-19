@@ -1,3 +1,5 @@
+import copy
+from decimal import Decimal
 from orders.commission import PLATFORM_COMMISSION_RATE
 from rest_framework.views import APIView
 from rest_framework.response import Response
@@ -820,14 +822,17 @@ def add_to_cart(request):
 
     # Customised items: the server checks the choices and sets the price.
     # With no choices sent, reply with the options so the app can ask.
+    from billing.choice import Pricer
+    pricer = Pricer(request.user)
     lines, custom_key = [], ''
     if product.customisations and not request.data.get('customisation'):
         return Response({
             'error': 'Please choose your options for this item.',
             'needs_customisation': True,
-            'customisations': product.customisations,
+            # Prices as this buyer sees them (Model A adds the margin).
+            'customisations': pricer.product(vendor, {'customisations': copy.deepcopy(product.customisations)})['customisations'],
             'product_name': f"{product.name} ({variant.name})" if variant else product.name,
-            'base_price': str(variant.price if variant else product.price),
+            'base_price': pricer.price(vendor, str(variant.price if variant else product.price)),
         }, status=400)
     if product.customisations or request.data.get('customisation'):
         try:
@@ -835,7 +840,7 @@ def add_to_cart(request):
                 product.customisations, request.data.get('customisation'))
         except CustomisationError as exc:
             return Response({'error': str(exc)}, status=400)
-        price = (variant.price if variant else product.price) + extra
+        price = Decimal(pricer.price(vendor, str((variant.price if variant else product.price) + extra)))
 
     cart_item, created = Cart.objects.get_or_create(
         buyer=request.user,
