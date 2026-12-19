@@ -180,8 +180,60 @@ class UniverinOfferTests(TestCase):
         self.assertEqual(len(boss.get(url).data['offers']), 1)
         self.assertEqual(AuditLog.objects.filter(entity='univerin_offer').count(), 5)
 
-    def test_only_the_super_admin_can_spend(self):
+    def admin(self, role, email, **kw):
+        c = signed_in(role, email=email, **kw)
+        c.credentials(HTTP_X_ADMIN_CSRF=c.get(API + 'auth/me/').data['csrf'])
+        return c
+
+    def test_town_admin_asks_and_super_admin_approves(self):
+        url = API + 'univerin-offers/'
+        boss, town = self.admin('super_admin', 'boss@univerin.in', scope_all=True), self.admin('town_admin', 't@univerin.in', towns=['Rajampet'])
+        far = self.admin('town_admin', 'k@univerin.in', towns=['Kodur'])
+        ask = lambda c=town, **kw: c.post(url, self.form(**kw), format='json')
+        act = lambda c, o, action, **kw: c.post(f"{url}{o['id']}/{action}/", {'version': o['version'], **kw}, format='json')
+        for bad in ({}, {'target': 'categories', 'categories': ['Meals']}, {'target': 'towns', 'towns': ['Rajampet', 'Kodur']},
+                    {'target': 'restaurants', 'vendor_ids': [str(self.other.pk)]}, {'target': 'products', 'product_ids': [str(self.other_meal.pk)]}):
+            self.assertEqual(ask(**bad).status_code, 400, bad)
+        mine = {'target': 'towns', 'towns': ['Rajampet'], 'min_order': '100'}
+        r = ask(**mine)
+        self.assertEqual((r.status_code, r.data['offer']['state']), (201, 'pending'), r.data)
+        o = r.data['offer']
+        self.assertIsNone(self.quote()['coupon'])
+        self.assertIsNotNone(self.quote('LAUNCH50')['coupon_error'])
+        for c, action in ((town, 'approve'), (town, 'reject'), (far, 'end'), (far, 'pause')):
+            self.assertEqual(act(c, o, action).status_code, 403, action)
+        self.assertEqual(act(boss, o, 'resume').status_code, 400)            # only approve starts it
+        # Changed after the Super Admin opened it: he must look again.
+        o2 = town.patch(f"{url}{o['id']}/", self.form(**mine, discount_value='40'), format='json').data['offer']
+        self.assertEqual(act(boss, o, 'approve').status_code, 409)
+        self.assertEqual(act(boss, o2, 'approve').data['offer']['state'], 'live')
+        self.assertEqual(D(self.quote()['coupon']['discount']), D('40'))
+        # Any change, or starting again after a pause, waits again.
+        o3 = town.patch(f"{url}{o['id']}/", self.form(**mine, discount_value='300'), format='json').data['offer']
+        self.assertEqual(o3['state'], 'pending')
+        self.assertIsNone(self.quote()['coupon'])
+        self.assertEqual(act(boss, o3, 'reject').status_code, 400)
+        self.assertEqual(act(boss, o3, 'reject', reason='Too much').data['offer']['decision_note'], 'Too much')
+        o4 = town.patch(f"{url}{o['id']}/", self.form(**mine), format='json').data['offer']
+        act(boss, o4, 'approve')
+        self.assertEqual(act(town, o4, 'pause').data['offer']['status'], 'paused')
+        self.assertEqual(act(town, o4, 'resume').data['offer']['status'], 'pending')
+        # The Super Admin's own offer is not theirs to change.
+        own = boss.post(url, self.form(**mine, code='BOSS50'), format='json').data['offer']
+        self.assertEqual(own['state'], 'live')
+        self.assertEqual(act(town, own, 'pause').status_code, 403)
+        rows = {x['code']: x['can_change'] for x in town.get(url).data['offers']}
+        self.assertEqual(rows, {'LAUNCH50': True, 'BOSS50': False})
+        self.assertEqual(town.get(url + 'options/').data['towns'], ['Rajampet'])
+
+    def test_model_a_only(self):
+        self.offer(target='towns', towns=['Rajampet'], model_a_only=True)
+        self.assertIsNone(self.quote()['coupon'])
+        Vendor.objects.filter(pk=self.shop.pk).update(pricing_model='A')
+        self.assertEqual(self.quote()['coupon']['code'], 'UNI50')
+
+    def test_other_staff_can_only_ask(self):
         staff = signed_in('marketing_admin', scope_all=True, email='m@univerin.in')
         h = {'HTTP_X_ADMIN_CSRF': staff.get(API + 'auth/me/').data['csrf']}
         self.assertFalse(staff.get(API + 'univerin-offers/').data['can_manage'])
-        self.assertEqual(staff.post(API + 'univerin-offers/', self.form(), format='json', **h).status_code, 403)
+        self.assertEqual(staff.post(API + 'univerin-offers/', self.form(), format='json', **h).data['offer']['state'], 'pending')

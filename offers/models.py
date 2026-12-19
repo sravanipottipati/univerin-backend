@@ -121,7 +121,8 @@ class UniverinOffer(models.Model):
     TYPES = (('percent', 'Percentage off'), ('flat', 'Fixed amount off'))
     TARGETS = (('all', 'All restaurants'), ('towns', 'Towns'), ('restaurants', 'Chosen restaurants'),
                ('categories', 'Food categories'), ('products', 'Chosen products'))
-    STATUSES = (('active', 'Active'), ('paused', 'Paused'), ('ended', 'Ended'))
+    STATUSES = (('active', 'Active'), ('paused', 'Paused'), ('ended', 'Ended'),
+                ('pending', 'Waiting for approval'), ('rejected', 'Rejected'))
 
     id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
     name = models.CharField(max_length=80)
@@ -140,6 +141,12 @@ class UniverinOffer(models.Model):
     per_buyer_limit = models.PositiveIntegerField(default=1)
     budget = _money()
     status = models.CharField(max_length=10, choices=STATUSES, default='active')
+    model_a_only = models.BooleanField(default=False)      # only restaurants on Model A
+    # Town admins ask for an offer; it works only after the Super Admin approves it (founder, 19 Dec 2026).
+    proposed = models.BooleanField(default=False)
+    decided_by = models.CharField(max_length=120, blank=True, default='')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=300, blank=True, default='')
     created_by = models.CharField(max_length=120, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)

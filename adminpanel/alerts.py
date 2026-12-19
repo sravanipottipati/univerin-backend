@@ -161,6 +161,12 @@ def find_problems(now=None):
             title=f'{r.vendor.shop_name} wants Model {r.to_model} (now Model {r.from_model})',
             detail='Open the restaurant and approve or reject. It starts the next day.',
             town=r.vendor.town, entity='restaurant', entity_id=str(r.vendor_id))
+    # Offers asked for by a town admin.
+    from offers.models import UniverinOffer
+    for o in UniverinOffer.objects.filter(status='pending'):
+        add(f'offer_request:{o.id}', kind='agreement', severity='info', title=f'{o.created_by} asks for an offer: {o.name} ({o.code})',
+            detail='The Super Admin can approve or reject it in UNIVERIN offers.', town=o.towns[0] if o.towns else '',
+            entity='univerin_offer', entity_id=str(o.id))
     # Sellers who lost their old SIM and need a new login number.
     from users.models import LoginNumberChange
     for c in LoginNumberChange.objects.filter(status='pending', user__vendor__isnull=False).select_related('user__vendor'):

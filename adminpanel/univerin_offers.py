@@ -1,7 +1,9 @@
 """Offers UNIVERIN pays for (founder, 15 Dec 2026).
 
-Anyone with the promotions permission can see them; only the Super Admin can
-create, change, pause or end one, because the discount is UNIVERIN's own money.
+The discount is UNIVERIN's own money, so nothing starts without the Super Admin.
+The Super Admin creates offers directly. Other admins with the promotions permission
+ask for an offer in their own towns; it waits until the Super Admin approves it, and
+any change to it waits again (founder, 19 Dec 2026).
 """
 import re
 import uuid
@@ -27,7 +29,7 @@ from .dashboard import allowed_towns, town_q
 from .models import Town
 from .views import AdminView
 
-ONLY_SUPER = 'Only the Super Admin can change offers paid by UNIVERIN.'
+ONLY_SUPER = 'Only the Super Admin can change this offer.'
 
 
 def loss_note(discount_type, value, max_discount, min_order):
@@ -70,6 +72,8 @@ def offer_json(o):
         'per_buyer_limit': o.per_buyer_limit, 'budget': str(money(o.budget)), 'spent': str(money(used)),
         'left': str(money(left)), 'uses': agg['n'] or 0, 'food_sold': str(money(agg['food'] or 0)),
         'status': o.status, 'state': univerin.state(o, left), 'created_by': o.created_by,
+        'model_a_only': o.model_a_only, 'proposed': o.proposed, 'decided_by': o.decided_by, 'decision_note': o.decision_note,
+        'version': o.updated_at.isoformat(),
         'loss_note': loss_note(o.discount_type, o.discount_value, o.max_discount, o.min_order),
     }
 
@@ -78,7 +82,7 @@ def snapshot(o):
     """For the audit log."""
     d = offer_json(o)
     out = {k: d[k] for k in ('code', 'headline', 'target', 'towns', 'categories', 'starts_on', 'ends_on', 'lifetime',
-                             'per_buyer_limit', 'budget', 'status')}
+                             'per_buyer_limit', 'budget', 'status', 'model_a_only')}
     out['restaurants'] = [v['name'] for v in d['vendors']]
     out['products'] = [p['name'] for p in d['products']]
     return out
@@ -173,6 +177,7 @@ def read_offer(data, o=None):
     if f['ends_at'] <= f['starts_at']:
         raise CouponError('Choose an end date after the start date.')
 
+    f['model_a_only'] = data.get('model_a_only') in (True, 'true', 1, '1')
     f['target'] = data.get('target')
     if f['target'] not in dict(UniverinOffer.TARGETS):
         raise CouponError('Choose where the offer works.')
@@ -203,6 +208,27 @@ def save_offer(o, f, vendors, products):
     o.products.set(products)
 
 
+def outside_area(me, target, towns, vendors, products):
+    """Why this admin may not ask for the offer, or ''. Admins of some towns stay inside them."""
+    if allowed_towns(me) is None:
+        return ''
+    if target in ('all', 'categories'):
+        return 'Choose your town, or restaurants or products in your town.'
+    places = towns if target == 'towns' else [v.town for v in vendors] if target == 'restaurants' else [p.vendor.town for p in products]
+    return '' if places and all(me.sees_town(t) for t in places) else 'You can only choose places in your own towns.'
+
+
+def may_touch(me, o):
+    """The Super Admin: every offer. Others: offers asked for by an admin, fully inside their towns."""
+    if me.is_super_admin:
+        return True
+    return o.proposed and not outside_area(me, o.target, o.towns, o.vendors.all(), o.products.select_related('vendor'))
+
+
+def wait_again(o):
+    o.status, o.decided_by, o.decided_at, o.decision_note = 'pending', '', None, ''
+
+
 def listing():
     return UniverinOffer.objects.prefetch_related('vendors', 'products__vendor')
 
@@ -216,27 +242,32 @@ class UniverinOffersView(AdminView):
         towns = allowed_towns(me)
         if towns is not None:
             uses = uses.filter(town_q('order__vendor__town', towns))
-        offers = [offer_json(o) for o in listing()[:200]]
+        offers = [{**offer_json(o), 'can_change': o.status != 'ended' and may_touch(me, o)} for o in listing()[:200]]
         month = uses.filter(released_at__isnull=True, used_at__gte=timezone.now() - timedelta(days=30)).aggregate(
             n=Count('id'), spent=Sum('discount'), food=Sum('food_value'))
         return Response({
-            'offers': offers, 'can_manage': me.is_super_admin,
+            'offers': offers, 'can_manage': me.is_super_admin, 'all_towns': towns is None,
+            'waiting': sum(o['status'] == 'pending' for o in offers),
             'last_30_days': {'uses': month['n'] or 0, 'spent': str(money(month['spent'] or 0)), 'food': str(money(month['food'] or 0))},
             'recent': [{'id': u.id, 'code': u.offer.code, 'order': u.order.order_number, 'shop': u.order.vendor.shop_name,
                         'customer': u.buyer.full_name, 'food': str(u.food_value), 'discount': str(u.discount),
                         'at': u.used_at.isoformat(), 'returned': bool(u.released_at)} for u in uses[:50]]})
 
     def post(self, request):
-        if not request.user.is_super_admin:
-            return Response({'error': ONLY_SUPER}, status=403)
+        me = request.user
         try:
             f, vendors, products = read_offer(request.data)
         except CouponError as e:
             return Response({'error': str(e)}, status=400)
+        if not me.is_super_admin:
+            error = outside_area(me, f['target'], f['towns'], vendors, products)
+            if error:
+                return Response({'error': error}, status=400)
         with transaction.atomic():
-            o = UniverinOffer(created_by=request.user.full_name or request.user.email)
+            o = UniverinOffer(created_by=me.full_name or me.email, proposed=not me.is_super_admin,
+                              status='active' if me.is_super_admin else 'pending')
             save_offer(o, f, vendors, products)
-            audit(request, 'univerin_offer_created', entity='univerin_offer', entity_id=o.id, after=snapshot(o))
+            audit(request, 'univerin_offer_created' if me.is_super_admin else 'univerin_offer_requested', entity='univerin_offer', entity_id=o.id, after=snapshot(o))
         return Response({'offer': offer_json(o)}, status=201)
 
 
@@ -244,12 +275,13 @@ class UniverinOfferView(AdminView):
     permission_classes = [AdminPermission.require('promotions.manage')]
 
     def patch(self, request, offer_id):
-        if not request.user.is_super_admin:
-            return Response({'error': ONLY_SUPER}, status=403)
+        me = request.user
         with transaction.atomic():
             o = UniverinOffer.objects.select_for_update().filter(id=offer_id).first()
             if not o:
                 return Response({'error': 'Not found'}, status=404)
+            if not may_touch(me, o):
+                return Response({'error': ONLY_SUPER}, status=403)
             if o.status == 'ended':
                 return Response({'error': 'This offer has ended. Create a new one.'}, status=400)
             before = snapshot(o)
@@ -257,6 +289,11 @@ class UniverinOfferView(AdminView):
                 f, vendors, products = read_offer(request.data, o)
             except CouponError as e:
                 return Response({'error': str(e)}, status=400)
+            if not me.is_super_admin:
+                error = outside_area(me, f['target'], f['towns'], vendors, products)
+                if error:
+                    return Response({'error': error}, status=400)
+                wait_again(o)
             save_offer(o, f, vendors, products)
             audit(request, 'univerin_offer_changed', entity='univerin_offer', entity_id=o.id, before=before, after=snapshot(o))
         return Response({'offer': offer_json(o)})
@@ -264,22 +301,36 @@ class UniverinOfferView(AdminView):
 
 class OfferActionView(AdminView):
     permission_classes = [AdminPermission.require('promotions.manage')]
-    MOVES = {'pause': (('active',), 'paused'), 'resume': (('paused',), 'active'), 'end': (('active', 'paused'), 'ended')}
+    MOVES = {'pause': (('active',), 'paused'), 'resume': (('paused',), 'active'), 'end': (('active', 'paused', 'pending', 'rejected'), 'ended'),
+             'approve': (('pending',), 'active'), 'reject': (('pending',), 'rejected')}
 
     def post(self, request, offer_id, action):
-        if not request.user.is_super_admin:
-            return Response({'error': ONLY_SUPER}, status=403)
+        me = request.user
+        reason = str(request.data.get('reason') or '').strip()[:300]
         with transaction.atomic():
             o = UniverinOffer.objects.select_for_update().filter(id=offer_id).first()
             if not o:
                 return Response({'error': 'Not found'}, status=404)
+            if not may_touch(me, o) or (action in ('approve', 'reject') and not me.is_super_admin):
+                return Response({'error': ONLY_SUPER}, status=403)
             allowed, new = self.MOVES.get(action, ((), None))
             if o.status not in allowed:
                 return Response({'error': 'This action is not possible now.'}, status=400)
-            before, o.status = {'status': o.status}, new
-            o.save(update_fields=['status', 'updated_at'])
-            audit(request, f'univerin_offer_{action}', entity='univerin_offer', entity_id=o.id, before=before,
-                  after={'status': new, 'code': o.code})
+            before = {'status': o.status}
+            if action in ('approve', 'reject'):
+                if request.data.get('version') != o.updated_at.isoformat():
+                    return Response({'error': 'This offer was changed just now. Check it again.'}, status=409)
+                if action == 'approve' and o.ends_at <= timezone.now():
+                    return Response({'error': 'The end date is over. Ask for new dates.'}, status=400)
+                if action == 'reject' and len(reason) < 5:
+                    return Response({'error': 'Please write a reason (at least 5 characters).'}, status=400)
+                o.decided_by, o.decided_at, o.decision_note = me.full_name or me.email, timezone.now(), reason
+            o.status = new
+            if action == 'resume' and not me.is_super_admin:
+                wait_again(o)                 # the Super Admin may have been the one who paused it
+            o.save()
+            audit(request, f'univerin_offer_{action}', entity='univerin_offer', entity_id=o.id, before=before, reason=reason,
+                  after={'status': o.status, 'code': o.code})
         return Response({'offer': offer_json(o)})
 
 
@@ -296,8 +347,9 @@ class OfferOptionsView(AdminView):
                     seen.setdefault(n.lower(), n)
             return sorted(seen.values(), key=str.lower)
         shops = Vendor.objects.filter(status='approved')
+        towns = unique([*Town.objects.values_list('name', flat=True), *shops.values_list('town', flat=True).distinct()])
         return Response({
-            'towns': unique([*Town.objects.values_list('name', flat=True), *shops.values_list('town', flat=True).distinct()]),
+            'towns': [t for t in towns if request.user.sees_town(t)],
             'categories': unique([*FoodCategory.objects.filter(is_active=True).values_list('name', flat=True),
                                   *Product.objects.filter(vendor__in=shops, is_draft=False).values_list('category', flat=True).distinct()])})
 
@@ -310,7 +362,11 @@ class OfferProductsView(AdminView):
         if len(q) < 2:
             return Response({'products': []})
         rows = (Product.objects.filter(Q(name__icontains=q) | Q(vendor__shop_name__icontains=q), vendor__status='approved', is_draft=False)
-                .select_related('vendor').order_by('name')[:30])
+                .select_related('vendor').order_by('name'))
+        towns = allowed_towns(request.user)
+        if towns is not None:
+            rows = rows.filter(town_q('vendor__town', towns))
+        rows = rows[:30]
         return Response({'products': [{'id': str(p.id), 'name': p.name, 'shop': p.vendor.shop_name} for p in rows]})
 
 

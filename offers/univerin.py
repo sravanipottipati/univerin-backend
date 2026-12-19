@@ -69,6 +69,10 @@ def headline(offer):
 
 
 def covers_shop(offer, vendor):
+    if offer.model_a_only:
+        from billing.choice import effective_model
+        if effective_model(vendor) != 'A':
+            return False
     if offer.target == 'towns':
         return _key(vendor.town) in {_key(t) for t in offer.towns}
     if offer.target == 'restaurants':
