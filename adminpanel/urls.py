@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import buyer_rewards, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -50,6 +50,9 @@ urlpatterns = [
     path('settlements/<int:settlement_id>/<str:action>/', settlements.SettlementActionView.as_view()),
     path('feedback/', feedback.FeedbackListView.as_view()),
     path('feedback/<int:feedback_id>/<str:action>/', feedback.FeedbackActionView.as_view()),
+    path('rewards/', buyer_rewards.RewardsView.as_view()),
+    path('rewards/plan/', buyer_rewards.RewardPlanView.as_view()),
+    path('rewards/town/', buyer_rewards.RewardTownView.as_view()),
     path('bonuses/', bonuses.BonusesView.as_view()),
     path('bonuses/plan/', bonuses.BonusPlanView.as_view()),
     path('bonuses/town/', bonuses.TownBonusView.as_view()),

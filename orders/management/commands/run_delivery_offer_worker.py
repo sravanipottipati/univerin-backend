@@ -66,6 +66,13 @@ class Command(BaseCommand):
                     except Exception as exc:
                         self.stderr.write(f"Error sending reminders: {exc}")
 
+                    # Buyer rewards: missed orders, full refunds, expired rewards.
+                    try:
+                        from offers.rewards import sweep
+                        sweep()
+                    except Exception as exc:
+                        self.stderr.write(f"Error checking buyer rewards: {exc}")
+
                     # Daily bonus of delivery partners, after midnight (before the settlements are made).
                     try:
                         from billing.session_bonus import run_daily as close_bonus_day

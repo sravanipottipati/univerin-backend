@@ -369,3 +369,12 @@ class MyCouponsView(APIView):
         order = {'ready': 0, 'used': 1, 'expired': 2}
         items.sort(key=lambda x: order[x['state']])
         return Response({'coupons': items})
+
+
+class MyRewardsView(APIView):
+    """GET ?town=Rajampet: the buyer's progress, rewards ready to use, and past ones."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        from .rewards import for_buyer
+        return Response(for_buyer(request.user, request.query_params.get('town', '')))

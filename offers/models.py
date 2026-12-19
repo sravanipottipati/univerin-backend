@@ -170,3 +170,103 @@ class UniverinOfferUse(models.Model):
     class Meta:
         ordering = ['-used_at']
         indexes = [models.Index(fields=['offer', 'released_at']), models.Index(fields=['buyer', 'offer'])]
+
+
+# ── Buyer rewards, part 1 (founder's Buyer Rewards specification, 19 Dec 2026) ──
+class RewardPlan(models.Model):
+    """One version of the reward amounts. Never edited: a change is a new row, and rewards keep the version they came from."""
+    first_amount = _money(default=Decimal('15'))          # 0 = no first-order reward
+    milestones = models.JSONField()                       # [{"at": 3, "amount": "20"}, ...], each one is extra
+    cycle_days = models.PositiveSmallIntegerField(default=60)
+    min_order = _money(default=Decimal('199'))            # food value before GST, to use a reward
+    valid_days = models.PositiveSmallIntegerField(default=30)
+    reason = models.CharField(max_length=300, blank=True, default='')
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
+
+
+class RewardTown(models.Model):
+    """A town where buyers get rewards, and the most UNIVERIN gives there in a month."""
+    town = models.CharField(max_length=100, unique=True)
+    is_on = models.BooleanField(default=False)
+    on_since = models.DateTimeField(null=True, blank=True)        # only orders delivered after this count
+    monthly_budget = _money(default=Decimal('0'))
+    updated_by = models.CharField(max_length=120, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+
+class RewardCycle(models.Model):
+    """A buyer's 60 days in a town. The milestones are fixed when it starts, so a later change never breaks a promise."""
+    buyer = models.ForeignKey('users.User', on_delete=models.CASCADE, related_name='reward_cycles')
+    town = models.CharField(max_length=100)
+    milestones = models.JSONField()
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+
+    class Meta:
+        ordering = ['-starts_at']
+        indexes = [models.Index(fields=['buyer', 'town', 'ends_at'])]
+
+
+class RewardOccasion(models.Model):
+    """One payment that counts. A multi-shop payment has many orders but is counted once."""
+    key = models.CharField(max_length=60, unique=True)            # order:<id> or multi:<id>
+    cycle = models.ForeignKey(RewardCycle, on_delete=models.CASCADE, related_name='occasions')
+    order = models.ForeignKey('orders.Order', on_delete=models.CASCADE, related_name='+')
+    counted_at = models.DateTimeField()
+    removed_at = models.DateTimeField(null=True, blank=True)      # fully refunded later
+
+
+class BuyerReward(models.Model):
+    """A discount for one later order. It is never money: it cannot be sent, added to or taken out."""
+    KINDS = (('first', 'First order'), ('repeat', 'Repeat orders'))
+    STATUSES = (('active', 'Not used yet'), ('used', 'Used'), ('expired', 'Expired'), ('reversed', 'Taken back'))
+    id = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
+    code = models.CharField(max_length=20, unique=True)
+    buyer = models.ForeignKey('users.User', on_delete=models.CASCADE, related_name='rewards')
+    town = models.CharField(max_length=100)
+    kind = models.CharField(max_length=10, choices=KINDS)
+    milestone = models.PositiveSmallIntegerField(default=0)       # 3, 5 or 10 for repeat orders
+    amount = _money()
+    min_order = _money()
+    plan = models.ForeignKey(RewardPlan, on_delete=models.PROTECT, null=True, blank=True)      # empty = the founder's first amounts
+    cycle = models.ForeignKey(RewardCycle, on_delete=models.CASCADE, related_name='rewards')
+    occasion = models.ForeignKey(RewardOccasion, on_delete=models.CASCADE, related_name='rewards')
+    status = models.CharField(max_length=10, choices=STATUSES, default='active')
+    issued_at = models.DateTimeField()
+    expires_at = models.DateTimeField()
+    used_order = models.ForeignKey('orders.Order', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    used_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-issued_at']
+        indexes = [models.Index(fields=['buyer', 'status']), models.Index(fields=['town', 'issued_at'])]
+        constraints = [
+            models.UniqueConstraint(fields=['buyer'], condition=models.Q(kind='first') & ~models.Q(status='reversed'),
+                                    name='one_first_reward_per_buyer'),
+            models.UniqueConstraint(fields=['cycle', 'milestone'], condition=models.Q(kind='repeat') & ~models.Q(status='reversed'),
+                                    name='one_reward_per_milestone'),
+        ]
+
+
+class RewardEvent(models.Model):
+    """The reward ledger: one row for everything that happens to a reward. Rows are only ever added."""
+    KINDS = (('issued', 'Given'), ('used', 'Used'), ('returned', 'Order cancelled, reward given back'), ('expired', 'Expired'),
+             ('reversed', 'Taken back'), ('used_again', 'Used on a second order paid at the same time'))
+    reward = models.ForeignKey(BuyerReward, on_delete=models.CASCADE, related_name='events')
+    kind = models.CharField(max_length=12, choices=KINDS)
+    amount = _money()
+    order = models.ForeignKey('orders.Order', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')
+    note = models.CharField(max_length=300, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['id']
+
+    def save(self, *args, **kwargs):
+        if self.pk:
+            raise ValueError('The reward ledger cannot be changed.')
+        super().save(*args, **kwargs)

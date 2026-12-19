@@ -183,9 +183,11 @@ class VendorRegisterSerializer(serializers.ModelSerializer):
         category     = validated_data.get('category', 'other')
         platform_fee = fee_map.get(category, 7)
         validated_data.setdefault('min_order', self.DEFAULT_MIN_ORDER)
+        from billing.choice import NEW_SHOP_MODEL
         vendor = Vendor.objects.create(
             user=user,
             platform_fee=platform_fee,
+            pricing_model=NEW_SHOP_MODEL,
             **validated_data
         )
         return vendor

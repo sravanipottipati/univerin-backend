@@ -68,15 +68,19 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
     # Restaurant coupon on an online order (founder's addendum A, 12 Dec 2026).
     coupon_info = None
     if coupon_code:
-        from offers import univerin
+        from offers import rewards, univerin
         from offers.online import resolve
         from offers.service import CouponError
         from offers.views import headline
         from .engine import Discounts
         # One offer per order: UNIVERIN's own (UNIVERIN pays) or the restaurant's.
         ours = univerin.find(coupon_code)
+        reward = None if ours else rewards.find(coupon_code, buyer)
         try:
-            if ours:
+            if reward:
+                c, rest, uni = reward, Decimal('0.00'), rewards.check(reward, vendor, buyer, breakdown.food_value)
+                headline = rewards.headline
+            elif ours:
                 c, rest, uni = ours, Decimal('0.00'), univerin.check(ours, vendor, buyer, breakdown.food_value, order_items)
                 headline = univerin.headline
             else:
@@ -84,7 +88,8 @@ def checkout_v2(vendor, items, latitude, longitude, buyer=None, coupon_code=None
         except CouponError as exc:
             raise ValueError(str(exc))
         breakdown = calculate(lines, distance, rules, Discounts(restaurant_funded=rest, univerin_funded=uni))
-        coupon_info = {'id': str(c.id), 'paid_by': 'univerin' if ours else 'restaurant', 'code': c.code, 'name': c.name, 'headline': headline(c),
+        coupon_info = {'id': str(c.id), 'paid_by': 'univerin' if ours or reward else 'restaurant', 'code': c.code,
+                       'name': rewards.name(c) if reward else c.name, 'headline': headline(c), 'reward': bool(reward),
                        'restaurant_funded': str(rest), 'univerin_funded': str(uni),
                        'discount': str(rest + uni), 'food_value': str(breakdown.food_value)}
     total = breakdown.customer_total

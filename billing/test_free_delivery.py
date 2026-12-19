@@ -97,7 +97,7 @@ class FreeDeliveryLimitTests(TestCase):
         get = lambda: self.client.get('/api/billing/terms/').data
         self.assertEqual((get()['commission'], get()['delivery_share']), ('20', '0'))
         with override_settings(BILLING_V2_ENABLED=True):
-            self.assertEqual(get(), {'new': True, 'commission': '10', 'delivery_share': '10', 'free_delivery_above': '350'})
+            self.assertEqual(get(), {'new': True, 'model': 'A', 'margin': '25', 'commission': '0', 'delivery_share': '0', 'free_delivery_above': '350'})
 
     def test_admin_sees_the_limit_customers_get(self):
         from adminpanel.restaurants import free_delivery_above

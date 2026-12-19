@@ -117,6 +117,19 @@ def find_problems(now=None):
             title=f'{v.shop_name} has had no orders for 14 days', detail='Check the menu, hours and photos.',
             town=v.town, entity='restaurant', entity_id=str(v.id))
 
+    # Buyer rewards: the month's budget is nearly used, or used.
+    from offers.models import RewardTown
+    from offers.rewards import budget, month_start
+    for t in RewardTown.objects.filter(is_on=True, monthly_budget__gt=0):
+        b = budget(t, now)
+        gone = (b['used'] + b['waiting']) * 100 / t.monthly_budget
+        level = next((n for n in (100, 90, 75) if gone >= n), 100 if b['left'] < 15 else None)
+        if level:
+            add(f'rewards:{t.id}:{month_start(now):%Y-%m}:{level}', kind='reward_budget', severity='info' if level == 75 else 'warning',
+                title=f'Buyer rewards in {t.town}: ' + ('budget used up' if level == 100 else f'{level}% of the budget is used'),
+                detail='New rewards have stopped. Rewards already given still work.' if level == 100 else 'Increase the budget if rewards must go on.',
+                town=t.town)
+
     # Refunds.
     for r in Refund.objects.filter(processing_state='requires_review').select_related('order__vendor'):
         add(f'refund_review:{r.id}', kind='payment_problem', severity='critical',

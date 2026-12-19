@@ -164,6 +164,11 @@ class Order(models.Model):
             # Cancelled or rejected: a coupon used on it no longer counts.
             from offers.online import release_for_order
             release_for_order(self, f'Order {self.status}')
+        if 'delivered_at' in due:
+            # Buyer rewards (off unless BUYER_REWARDS_ENABLED); errors never stop a delivery.
+            from django.db import transaction
+            from offers.rewards import delivered_soon
+            transaction.on_commit(lambda: delivered_soon(self.pk))
 
     def __str__(self):
         return f"{self.order_number} — {self.buyer.full_name} from {self.vendor.shop_name}"
@@ -212,6 +217,7 @@ class Notification(models.Model):
         ('food_ready',       'Food Ready'),
         ('order_update',     'Delivery update'),
         ('feedback',         'Reply to feedback'),
+        ('reward',           'Buyer reward'),
     )
 
     id         = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)

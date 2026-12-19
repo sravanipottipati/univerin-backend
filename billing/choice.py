@@ -10,6 +10,7 @@ from django.db import transaction
 from django.utils import timezone
 
 MODELS = ('A', 'B')
+NEW_SHOP_MODEL = 'A'          # shops that register from 19 Dec 2026 (founder); older shops keep theirs
 
 
 def effective_model(vendor, at=None):

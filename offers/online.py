@@ -76,12 +76,21 @@ def best(vendor, buyer, food_value, items=None):
         ours = univerin.best(vendor, buyer, food_value, items)
         if ours and (top is None or ours[1] > top[1]):
             top = ours
+        # On a tie the offer is used and the buyer keeps the reward for later.
+        from . import rewards
+        mine = rewards.usable(vendor, buyer, food_value)
+        if mine and (top is None or mine[0].amount > top[1]):
+            top = (mine[0], mine[0].amount)
     return top[0].code if top else None
 
 
 def record_for_order(order, info):
     """Save the coupon use for a new order (once). The buyer already saw and
     accepted this price, so it is recorded even if the last coupon went meanwhile."""
+    if info.get('reward'):
+        from . import rewards
+        rewards.record_for_order(order, info)
+        return
     if info.get('paid_by') == 'univerin':
         from . import univerin
         univerin.record_for_order(order, info)
@@ -103,8 +112,9 @@ def record_for_order(order, info):
 
 def release_for_order(order, reason='Order cancelled'):
     """Order cancelled or rejected: the coupon use no longer counts."""
-    from . import univerin
+    from . import rewards, univerin
     univerin.release_for_order(order, reason)
+    rewards.release_for_order(order, reason)
     for r in CouponRedemption.objects.filter(order=order, reversed_at__isnull=True):
         r.reversed_at, r.reversed_by, r.reverse_reason = timezone.now(), 'System', reason
         r.save(update_fields=['reversed_at', 'reversed_by', 'reverse_reason'])

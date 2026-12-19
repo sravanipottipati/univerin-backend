@@ -71,6 +71,8 @@ class _OfferUses:
     def allows(self, coupon):
         if not coupon or coupon['paid_by'] != 'univerin' or coupon['id'] not in self.used:
             return True
+        if coupon.get('reward'):
+            return False                 # one reward is for one shop's order
         from offers import univerin
         offer = univerin.find(coupon['code'])
         count, spent = self.used[coupon['id']]

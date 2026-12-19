@@ -95,3 +95,20 @@ class BuyerPriceTests(TestCase):
     @override_settings(BILLING_V2_ENABLED=False, BILLING_V2_TEST_PHONES=())
     def test_old_billing_shows_seller_prices(self):
         self.assertEqual(D(self.menu(self.buyer)['price']), D('180'))        # matches what old checkout charges
+
+
+class NewShopModelTests(TestCase):
+    """Founder, 19 Dec 2026: a shop that registers now starts on Model A; shops already here keep theirs."""
+
+    def test_a_new_shop_starts_on_model_a_and_old_shops_do_not_change(self):
+        from types import SimpleNamespace
+        from users.models import User
+        from vendors.models import Vendor
+        from vendors.serializers import VendorRegisterSerializer
+        old = Vendor.objects.create(user=User.objects.create(phone_number='9811111101', user_type='vendor', full_name='Old'),
+                                    shop_name='Old', category='restaurant', phone_number='9', address='x', town='Rajampet')
+        user = User.objects.create(phone_number='9811111102', user_type='vendor', full_name='New')
+        new = VendorRegisterSerializer(context={'request': SimpleNamespace(user=user)}).create(
+            {'shop_name': 'New', 'category': 'restaurant', 'phone_number': '9', 'address': 'x', 'town': 'Rajampet'})
+        old.refresh_from_db()
+        self.assertEqual((effective_model(new), effective_model(old)), ('A', 'B'))

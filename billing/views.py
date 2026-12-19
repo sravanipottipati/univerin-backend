@@ -38,7 +38,7 @@ def checkout_quote(request):
 
     # Restaurant coupons (12 Dec 2026): the chosen one, or the best one when
     # the buyer has not chosen ('auto'); '' means the buyer removed it.
-    from offers import univerin
+    from offers import rewards, univerin
     from offers.online import best, online_coupons
     from offers.views import headline
     food = result['billing']['food_value']
@@ -55,6 +55,9 @@ def checkout_quote(request):
     # UNIVERIN's own offers: only those that fit something in this cart.
     available += [{'code': o.code, 'name': o.name, 'headline': univerin.headline(o), 'paid_by': 'univerin'}
                   for o in univerin.live_for(vendor, request.user) if univerin.eligible_value(o, result['items']) > 0]
+    available += [{'code': r.code, 'name': rewards.name(r), 'headline': rewards.headline(r), 'paid_by': 'univerin', 'reward': True,
+                   'kind': r.kind, 'milestone': r.milestone, 'amount': str(r.amount), 'expires_at': r.expires_at.isoformat()}
+                  for r in rewards.usable(vendor, request.user, food)]
 
     return Response({
         'enabled': True,
@@ -181,9 +184,13 @@ def current_terms(request):
     from .config import active_config, rules_from_config
     rules, new = rules_from_config(active_config()), billing_v2_enabled()
     text = lambda d: f'{d.normalize():f}'
+    from .choice import NEW_SHOP_MODEL
+    model_a = new and NEW_SHOP_MODEL == 'A'
     return Response({
         'new': new,
-        'commission': text(rules.commission_rate if new else PLATFORM_COMMISSION_RATE),
-        'delivery_share': text(rules.contribution_rate) if new else '0',
+        'model': NEW_SHOP_MODEL if new else None,
+        'margin': text(rules.margin_rate) if model_a else None,          # added to the menu price; the shop gets its full price
+        'commission': '0' if model_a else text(rules.commission_rate if new else PLATFORM_COMMISSION_RATE),
+        'delivery_share': text(rules.contribution_rate) if new and not model_a else '0',
         'free_delivery_above': text(rules.mov),
     })
