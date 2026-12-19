@@ -37,6 +37,12 @@ ACTIONS = {
 }
 
 
+def free_delivery_above(v):
+    """The limit customers really get: ₹350 (or a commercial rule) once the new billing is on for all."""
+    from billing.commercial import FreeDelivery
+    return FreeDelivery().above(v, v.min_order)
+
+
 def mask(value, keep=4):
     value = (value or '').strip()
     if not value:
@@ -134,7 +140,7 @@ class RestaurantDetailView(AdminView):
             'owner_phone': v.user.phone_number, 'owner_email': v.user.email or '',
             'opening_time': v.opening_time, 'closing_time': v.closing_time, 'weekly_off': v.weekly_off,
             'delivery_type': v.get_delivery_type_display(), 'delivery_radius_km': v.delivery_radius,
-            'estimated_delivery_time': v.estimated_delivery_time, 'min_order': money(v.min_order),
+            'estimated_delivery_time': v.estimated_delivery_time, 'min_order': money(free_delivery_above(v)),
             'banner': image_url(v.banner_image),
             'location': {'lat': v.latitude, 'lng': v.longitude} if v.latitude and v.longitude else None,
             'compliance': {

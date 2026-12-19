@@ -152,3 +152,15 @@ def save_for_order(order, billing: dict, billing_config_id=None):
         record_for_order(order, billing['coupon'])
     return saved
 
+
+BILL_LINES = ('food_value', 'restaurant_discount', 'univerin_discount', 'restaurant_gst', 'customer_delivery_fee',
+              'delivery_gst', 'platform_fee', 'platform_gst', 'customer_total')
+
+
+def customer_bill(order):
+    """The bill the customer paid, line by line, as saved with the order. None for old-billing orders."""
+    saved = getattr(order, 'pricing_breakdown', None)
+    if saved is None:
+        return None
+    return {**{k: str(getattr(saved, k)) for k in BILL_LINES}, 'free_delivery': saved.free_delivery,
+            'gst_rates': (saved.detail or {}).get('gst_rates')}

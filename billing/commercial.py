@@ -65,10 +65,10 @@ def apply_rules(base, vendor, rules=None, towns=None, at=None):
 
 
 class FreeDelivery:
-    """From how much food a buyer gets free delivery, for the cart and the shop page.
+    """From how much food a buyer gets free delivery, and what the cart adds to the food.
 
-    With the new billing on for this buyer it is the same limit checkout uses (₹350, or an
-    admin's commercial rule); otherwise the shop's own saved limit. One per request: the
+    With the new billing on for this buyer these are the same numbers checkout uses (₹350, or
+    an admin's commercial rule); otherwise the shop's own saved limit. One per request: the
     rules are read once, however many shops are in the list.
     """
 
@@ -84,11 +84,24 @@ class FreeDelivery:
             holder._free_delivery = cls(getattr(request, 'user', None))
         return holder._free_delivery
 
-    def above(self, vendor, shop_limit):
+    def rules_for(self, vendor):
+        """This shop's rules under the new billing, or None while the old billing is used."""
         from .config import active_config, billing_v2_enabled, rules_from_config
         if not billing_v2_enabled(self.user):
-            return shop_limit
+            return None
         if self._rules is None:
             self._rules = (rules_from_config(active_config()), live_rules(), town_index())
         base, rules, towns = self._rules
-        return float(apply_rules(base, vendor, rules, towns)[0].mov)
+        return apply_rules(base, vendor, rules, towns)[0]
+
+    def above(self, vendor, shop_limit):
+        rules = self.rules_for(vendor)
+        return shop_limit if rules is None else float(rules.mov)
+
+    def cart_rates(self, vendor):
+        """For the cart's bill: GST on food and the platform fee with its GST. None = old billing."""
+        rules = self.rules_for(vendor)
+        if rules is None:
+            return None
+        fee = rules.platform_fee * (1 + rules.platform_gst_rate / 100)
+        return {'food_gst': f'{rules.restaurant_gst_rate.normalize():f}', 'platform_fee': f'{fee:.2f}'}

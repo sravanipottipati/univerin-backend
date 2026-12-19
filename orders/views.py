@@ -612,6 +612,8 @@ class OrderDetailView(APIView):
         ):
             return Response({'error': 'Unauthorized'}, status=403)
         data = OrderSerializer(order).data
+        from billing.checkout import customer_bill
+        data['bill'] = customer_bill(order)
 
         if (
             order.buyer_id == user.id
@@ -773,6 +775,7 @@ def get_cart(request):
             'vendor_name':   item.vendor.shop_name,
             # Free-delivery threshold: the same value checkout uses.
             'vendor_mov':    free.above(item.vendor, float(item.vendor.min_order or 0)),
+            'vendor_billing': free.cart_rates(item.vendor),      # None while the old billing is used
             'vendor_lat':    item.vendor.latitude,
             'vendor_lng':    item.vendor.longitude,
             'vendor_gstin':  item.vendor.gstin,

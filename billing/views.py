@@ -171,3 +171,19 @@ def choose_model(request):
     except ValueError as e:
         return Response({'error': str(e)}, status=400)
     return Response({'ok': True, 'pending': {'to': req.to_model, 'at': req.requested_at.isoformat()}}, status=201)
+
+
+@api_view(['GET'])
+@permission_classes([IsAuthenticated])
+def current_terms(request):
+    """The terms a new restaurant starts with, for the seller registration page."""
+    from orders.commission import PLATFORM_COMMISSION_RATE
+    from .config import active_config, rules_from_config
+    rules, new = rules_from_config(active_config()), billing_v2_enabled()
+    text = lambda d: f'{d.normalize():f}'
+    return Response({
+        'new': new,
+        'commission': text(rules.commission_rate if new else PLATFORM_COMMISSION_RATE),
+        'delivery_share': text(rules.contribution_rate) if new else '0',
+        'free_delivery_above': text(rules.mov),
+    })
