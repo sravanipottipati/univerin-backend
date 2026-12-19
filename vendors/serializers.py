@@ -107,7 +107,8 @@ class VendorSerializer(serializers.ModelSerializer):
         return https_image_url(obj.banner_image)
 
     def get_min_order_value(self, obj):
-        return float(obj.min_order) if obj.min_order else 100
+        from billing.commercial import FreeDelivery
+        return FreeDelivery.of(self.context.get('request')).above(obj, float(obj.min_order) if obj.min_order else 100)
 
     def get_distance(self, obj):
         request = self.context.get('request')

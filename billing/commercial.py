@@ -62,3 +62,33 @@ def apply_rules(base, vendor, rules=None, towns=None, at=None):
     if out.allocation_rate > out.margin_rate:        # never let the allocation exceed the margin
         out = replace(out, allocation_rate=out.margin_rate)
     return out, applied
+
+
+class FreeDelivery:
+    """From how much food a buyer gets free delivery, for the cart and the shop page.
+
+    With the new billing on for this buyer it is the same limit checkout uses (₹350, or an
+    admin's commercial rule); otherwise the shop's own saved limit. One per request: the
+    rules are read once, however many shops are in the list.
+    """
+
+    def __init__(self, user=None):
+        self.user, self._rules = user, None
+
+    @classmethod
+    def of(cls, request):
+        holder = getattr(request, '_request', request)
+        if holder is None:
+            return cls()
+        if not hasattr(holder, '_free_delivery'):
+            holder._free_delivery = cls(getattr(request, 'user', None))
+        return holder._free_delivery
+
+    def above(self, vendor, shop_limit):
+        from .config import active_config, billing_v2_enabled, rules_from_config
+        if not billing_v2_enabled(self.user):
+            return shop_limit
+        if self._rules is None:
+            self._rules = (rules_from_config(active_config()), live_rules(), town_index())
+        base, rules, towns = self._rules
+        return float(apply_rules(base, vendor, rules, towns)[0].mov)

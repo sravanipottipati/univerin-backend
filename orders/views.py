@@ -753,7 +753,8 @@ def get_cart(request):
     ).select_related('product', 'vendor')
 
     from billing.choice import Pricer
-    pricer = Pricer(request.user)
+    from billing.commercial import FreeDelivery
+    pricer, free = Pricer(request.user), FreeDelivery.of(request)
     data = []
     for item in cart_items:
         data.append({
@@ -771,7 +772,7 @@ def get_cart(request):
             'vendor_id':     str(item.vendor.id),
             'vendor_name':   item.vendor.shop_name,
             # Free-delivery threshold: the same value checkout uses.
-            'vendor_mov':    float(item.vendor.min_order or 0),
+            'vendor_mov':    free.above(item.vendor, float(item.vendor.min_order or 0)),
             'vendor_lat':    item.vendor.latitude,
             'vendor_lng':    item.vendor.longitude,
             'vendor_gstin':  item.vendor.gstin,
