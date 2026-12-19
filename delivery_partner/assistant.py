@@ -19,6 +19,8 @@ from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
 from rest_framework.views import APIView
 
+from billing.session_bonus import progress, recent
+
 from .geo_utils import haversine_km
 from .models import DeliveryPartner, OnlineSession, PartnerSOS
 
@@ -165,11 +167,15 @@ class AssistantView(_PartnerView):
         done = mine.filter(done_at__date=today).count()
         return Response({
             'target': {'done': done, 'goal': settings.DP_DAILY_TARGET},
-            'level': level(mine.filter(done_at__gte=timezone.now() - timedelta(days=30)).count()),
+            # Monthly status: deliveries in this calendar month (founder's specification).
+            'level': level(mine.filter(done_at__date__gte=today.replace(day=1)).count()),
+            'bonus': progress(dp.user, today),
+            'rewards': recent(dp.user),
             'busy': busy(dp.user.town),
             'week': week(dp, today),
             'home': home_json(dp),
             'sos': bool(open_sos(dp)),
+            'sos_numbers': list(settings.SOS_NUMBERS),
         })
 
 

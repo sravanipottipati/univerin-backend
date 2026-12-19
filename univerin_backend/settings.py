@@ -344,7 +344,10 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
-# Delivery partner target for a day, and levels by deliveries in the last 30 days (assistant.py).
+# Phone numbers of the SOS button, first one first, comma-separated (founder, 18 Dec 2026). Change them in Railway.
+SOS_NUMBERS = tuple(n.strip() for n in os.environ.get('SOS_NUMBERS', '7095124427,9000869619').split(',') if n.strip())
+
+# Delivery partner target for a day, and levels by deliveries in the calendar month (assistant.py).
 DP_DAILY_TARGET = int(os.environ.get('DP_DAILY_TARGET', '8'))
 DP_LEVEL_SILVER = int(os.environ.get('DP_LEVEL_SILVER', '40'))
 DP_LEVEL_GOLD = int(os.environ.get('DP_LEVEL_GOLD', '100'))

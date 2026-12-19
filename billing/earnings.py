@@ -111,4 +111,7 @@ def partner_balance(user):
         pay += saved.get(o.pk, o.delivery_fee or D0)
         if o.payment_mode == 'cod':
             cash += o.total_amount or D0
-    return {'unpaid_pay': money(pay), 'cash_in_hand': money(cash), 'balance': money(pay - cash)}
+    from .session_bonus import unpaid
+    bonus = unpaid(user)
+    pay += bonus
+    return {'unpaid_bonus': money(bonus), 'unpaid_pay': money(pay), 'cash_in_hand': money(cash), 'balance': money(pay - cash)}

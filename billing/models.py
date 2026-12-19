@@ -259,3 +259,59 @@ class PricingModelRequest(models.Model):
 
     class Meta:
         ordering = ['-requested_at']
+
+
+class BonusPlan(models.Model):
+    """One version of the daily bonus amounts (founder, 18 Dec 2026). Never edited: a change
+    makes a new version that starts on a later day, so no day changes while partners work."""
+    tiers = models.JSONField()                     # [{"min": 5, "amount": "30"}, ...]
+    effective_from = models.DateField()
+    reason = models.CharField(max_length=300, blank=True, default='')
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-effective_from', '-id']
+
+
+class TownBonus(models.Model):
+    """The daily bonus in one town: the days it runs and the most it may cost in a month."""
+    town = models.CharField(max_length=100, unique=True)
+    runs_from = models.DateField(null=True, blank=True)      # empty: never switched on
+    runs_until = models.DateField(null=True, blank=True)     # the last day, once switched off
+    monthly_budget = _money(default=Decimal('10000'))
+    updated_by = models.CharField(max_length=120, blank=True, default='')
+    updated_at = models.DateTimeField(auto_now=True)
+
+    class Meta:
+        ordering = ['town']
+
+    def runs_on(self, day):
+        return bool(self.runs_from and self.runs_from <= day and (self.runs_until is None or day <= self.runs_until))
+
+
+class PartnerReward(models.Model):
+    """One reward of a delivery partner, apart from the pay of each order. `event_id` stops
+    the same reward being given twice. Paid through the partner settlements."""
+    KINDS = (('session', 'Daily bonus'),)
+    STATUSES = (('approved', 'Approved'), ('held', 'Waiting for a check'), ('rejected', 'Rejected'))
+    REASONS = (('', ''), ('budget', 'The town budget for this month is used'),
+               ('same_customer', 'Many orders from one customer'), ('decided', 'Decided by an admin'))
+    event_id = models.CharField(max_length=200, unique=True)
+    partner = models.ForeignKey('users.User', on_delete=models.PROTECT, related_name='partner_rewards')
+    kind = models.CharField(max_length=12, choices=KINDS, default='session')
+    town = models.CharField(max_length=100)
+    day = models.DateField()
+    deliveries = models.PositiveIntegerField(default=0)
+    amount = _money()
+    status = models.CharField(max_length=10, choices=STATUSES)
+    reason_code = models.CharField(max_length=20, choices=REASONS, blank=True, default='')
+    reason = models.CharField(max_length=300, blank=True, default='')
+    detail = models.JSONField(default=dict, blank=True)      # the plan and tier used
+    decided_by = models.CharField(max_length=120, blank=True, default='')
+    settlement_line = models.ForeignKey(SettlementLine, null=True, blank=True, on_delete=models.PROTECT, related_name='rewards')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-day', '-id']
+        indexes = [models.Index(fields=['town', 'day']), models.Index(fields=['partner', 'day'])]

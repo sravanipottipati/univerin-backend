@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import univerin_offers, login_numbers, model_requests, alerts, approvals, availability, coupons_admin, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -48,6 +48,10 @@ urlpatterns = [
     path('settlements/<int:settlement_id>/', settlements.SettlementDetailView.as_view()),
     path('settlements/<int:settlement_id>/lines/<int:line_id>/<str:action>/', settlements.SettlementLineView.as_view()),
     path('settlements/<int:settlement_id>/<str:action>/', settlements.SettlementActionView.as_view()),
+    path('bonuses/', bonuses.BonusesView.as_view()),
+    path('bonuses/plan/', bonuses.BonusPlanView.as_view()),
+    path('bonuses/town/', bonuses.TownBonusView.as_view()),
+    path('bonuses/rewards/<int:reward_id>/<str:action>/', bonuses.RewardActionView.as_view()),
     path('incentives/', incentives.IncentivesView.as_view()),
     path('incentives/<int:rule_id>/<str:action>/', incentives.IncentiveActionView.as_view()),
     path('coupons/', coupons_admin.CouponsAdminView.as_view()),

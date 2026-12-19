@@ -129,6 +129,13 @@ def find_problems(now=None):
             title=f'Refund request for #{r.order.order_number} waiting over a day',
             detail=f'Reason: {r.reason[:120]}', town=r.order.vendor.town, entity='refund', entity_id=str(r.id))
 
+    # Daily bonus rewards of delivery partners waiting for a check.
+    from billing.models import PartnerReward
+    for r in (PartnerReward.objects.filter(status='held').order_by().values('town').annotate(n=Count('id'))):
+        add(f"rewards_waiting:{r['town'].lower()}", kind='approval_pending', severity='warning',
+            title=f"{r['n']} partner bonus(es) waiting for a check in {r['town']}",
+            detail='Open Rider pay, Daily bonus, and approve or reject them.', town=r['town'])
+
     # Documents to verify.
     for v in Vendor.objects.filter(status='pending'):
         add(f'restaurant_pending:{v.id}', kind='documents', severity='info',

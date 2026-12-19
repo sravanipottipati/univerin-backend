@@ -20,7 +20,7 @@ from django.utils import timezone
 from django.utils.dateparse import parse_date
 from rest_framework.response import Response
 
-from billing.models import PartnerEarning, Settlement, SettlementLine, SettlementOrder
+from billing.models import PartnerEarning, PartnerReward, Settlement, SettlementLine, SettlementOrder
 from orders.models import Order
 
 from .auth import AdminPermission, audit
@@ -93,10 +93,16 @@ def partner_bank(u):
     return b
 
 
-def build_partner_lines(orders):
+def waiting_rewards(d1, towns):
+    """Approved rewards (daily bonus) not yet in a settlement, up to this day."""
+    qs = PartnerReward.objects.filter(status='approved', settlement_line__isnull=True, day__lte=d1).select_related('partner__delivery_partner')
+    return list(qs if towns is None else qs.filter(town_q('town', towns)))
+
+
+def build_partner_lines(orders, rewards=()):
     orders = orders.filter(delivery_partner__isnull=False).select_related('delivery_partner', 'delivery_partner__delivery_partner')
     earned = {e.order_id: e for e in PartnerEarning.objects.filter(order__in=orders)}
-    per = defaultdict(lambda: {'orders': [], 'pay': D0, 'incentive': D0, 'cod': D0})
+    per = defaultdict(lambda: {'orders': [], 'pay': D0, 'incentive': D0, 'cod': D0, 'rewards': []})
     for o in orders:
         p = per[o.delivery_partner_id]
         p['user'] = o.delivery_partner
@@ -109,13 +115,18 @@ def build_partner_lines(orders):
             p['pay'] += o.delivery_fee or D0
         if o.payment_mode == 'cod':
             p['cod'] += o.total_amount or D0
+    for r in rewards:
+        per[r.partner_id]['user'] = r.partner
+        per[r.partner_id]['rewards'].append(r)
     lines = []
     for p in per.values():
         u = p['user']
-        gross = p['pay'] + p['incentive']
-        lines.append(dict(partner=u, payee_name=u.full_name, town=u.town or '', orders=p['orders'],
+        bonus = sum((r.amount for r in p['rewards']), D0)
+        gross = p['pay'] + p['incentive'] + bonus
+        lines.append(dict(partner=u, payee_name=u.full_name, town=u.town or '', orders=p['orders'], rewards=p['rewards'],
                           gross=gross, deductions=p['cod'], amount=gross - p['cod'],
                           detail={'delivery_pay': money(p['pay']), 'incentives': money(p['incentive']),
+                                  **({'daily_bonus': money(bonus)} if p['rewards'] else {}),
                                   'cod_cash_collected': money(p['cod'])},
                           bank=partner_bank(u)))
     return lines
@@ -171,7 +182,7 @@ def hold_reason(ln):
 def create_settlement(kind, d0, d1, towns, created_by, note='', auto=False):
     """Create a draft settlement for delivered orders not yet settled. None when there is nothing to settle."""
     orders = delivered_between(d0, d1, towns).exclude(settlement_links__kind=kind)
-    lines = build_restaurant_lines(orders) if kind == Settlement.KIND_RESTAURANT else build_partner_lines(orders)
+    lines = build_restaurant_lines(orders) if kind == Settlement.KIND_RESTAURANT else build_partner_lines(orders, waiting_rewards(d1, towns))
     if not lines:
         return None
     with transaction.atomic():
@@ -185,6 +196,9 @@ def create_settlement(kind, d0, d1, towns, created_by, note='', auto=False):
                 amount=ln['amount'], detail=ln['detail'], bank=ln['bank'],
                 status='on_hold' if reason else 'pending', hold_reason=reason)
             SettlementOrder.objects.bulk_create([SettlementOrder(line=obj, order=o, kind=kind) for o in ln['orders']])
+            ids = [r.id for r in ln.get('rewards', ())]
+            if ids and PartnerReward.objects.filter(id__in=ids, status='approved', settlement_line__isnull=True).update(settlement_line=obj) != len(ids):
+                raise IntegrityError('A reward was just added to another settlement.')
     return s
 
 
@@ -377,6 +391,7 @@ class SettlementActionView(AdminView):
                 if s.status != 'draft':
                     return Response({'error': 'Only a draft can be cancelled.'}, status=400)
                 SettlementOrder.objects.filter(line__settlement=s).delete()  # frees the orders
+                PartnerReward.objects.filter(settlement_line__settlement=s).update(settlement_line=None)  # and the rewards
                 s.status = 'cancelled'
                 s.save()
             else:

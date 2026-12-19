@@ -66,6 +66,15 @@ class Command(BaseCommand):
                     except Exception as exc:
                         self.stderr.write(f"Error sending reminders: {exc}")
 
+                    # Daily bonus of delivery partners, after midnight (before the settlements are made).
+                    try:
+                        from billing.session_bonus import run_daily as close_bonus_day
+                        rewards = close_bonus_day()
+                        if rewards:
+                            self.stdout.write(f"Daily bonus: {len(rewards)} reward(s) made.")
+                    except Exception as exc:
+                        self.stderr.write(f"Error making daily bonus: {exc}")
+
                     # Yesterday's settlement drafts, once a day after 6 AM (T+1).
                     try:
                         from adminpanel.settlements import run_daily
