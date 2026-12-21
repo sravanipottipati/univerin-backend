@@ -401,3 +401,16 @@ class ApprovalRequest(models.Model):
 
     class Meta:
         ordering = ['-requested_at']
+
+
+class SimulatorAssumptions(models.Model):
+    """Business Simulator settings (founder's specification, 20 Dec 2026). Never edited: a change is a new row,
+    and every simulation keeps the version it used. Nothing here changes real prices or orders."""
+    values = models.JSONField()
+    confirmed = models.JSONField(default=list, blank=True)     # keys the founder has confirmed; others show "not confirmed"
+    reason = models.CharField(max_length=300, blank=True, default='')
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
