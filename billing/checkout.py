@@ -168,4 +168,4 @@ def customer_bill(order):
     if saved is None:
         return None
     return {**{k: str(getattr(saved, k)) for k in BILL_LINES}, 'free_delivery': saved.free_delivery,
-            'gst_rates': (saved.detail or {}).get('gst_rates')}
+            'gst_rates': (saved.detail or {}).get('gst_rates'), 'band_delivery_fee': (saved.detail or {}).get('band_delivery_fee')}
