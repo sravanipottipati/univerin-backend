@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import buyer_rewards, sim_actual, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -56,6 +56,7 @@ urlpatterns = [
     path('simulator/campaign/', sim_campaign.CampaignView.as_view()),
     path('simulator/scenarios/', sim_campaign.ScenariosView.as_view()),
     path('simulator/overview/', sim_actual.OverviewView.as_view()),
+    path('simulator/export/', sim_export.ExportView.as_view()),
     path('simulator/scenarios/<int:scenario_id>/send-to-offers/', sim_actual.HandoffView.as_view()),
     path('simulator/scenarios/<int:scenario_id>/actual/', sim_actual.ForecastActualView.as_view()),
     path('simulator/scenarios/<int:scenario_id>/<str:action>/', sim_actual.ScenarioActionView.as_view()),

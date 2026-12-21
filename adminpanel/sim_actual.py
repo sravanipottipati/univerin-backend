@@ -198,42 +198,47 @@ class ForecastActualView(AdminView):
         s = SimulatorScenario.objects.select_related('offer').filter(id=scenario_id).first()
         if s is None:
             return Response({'error': 'Not found'}, status=404)
-        o = s.offer
-        if o is None:
+        if s.offer is None:
             return Response({'error': 'Send this scenario to UNIVERIN offers first.'}, status=400)
-        town = (o.towns or [''])[0]
-        start = timezone.localtime(o.starts_at).date()
-        last = timezone.localtime(o.ends_at - timedelta(seconds=1)).date()
-        end = min(last, timezone.localdate())
-        if o.status in ('pending', 'rejected') or end < start:
-            return Response({'state': 'not_started', 'offer': {'code': o.code, 'status': o.status}})
-        days, planned = (end - start).days + 1, (last - start).days + 1
-        share = Decimal(days) / planned
-        forecast = s.result['rows'][2]
-        before = actuals(town, start - timedelta(days=days), start - timedelta(days=1), s.values)       # same length, just before
-        during = actuals(town, start, end, s.values)
-        used = UniverinOfferUse.objects.filter(offer=o, released_at__isnull=True)
-        cost = used.aggregate(s=Sum('discount'))['s'] or D0
-        f = lambda k: money(Decimal(forecast[k]) * share)
-        lines = [('orders', 'Completed orders', f('orders'), Decimal(during['orders'])),
-                 ('food', 'Food sold', f('food'), Decimal(during['food'])),
-                 ('cost', 'Offer cost', f('promo'), money(cost)),
-                 ('revenue', 'UNIVERIN income', f('revenue'), Decimal(during['income'])),
-                 ('rider', 'Rider incentives', f('rider_extra'), Decimal(during['rider_extra'])),
-                 ('contribution', 'UNIVERIN keeps', f('contribution'), Decimal(during['contribution'])),
-                 ('profit', 'Profit or loss', f('profit'), Decimal(during['profit']))]
-        rows = [{'key': k, 'label': l, 'forecast': str(a), 'actual': str(b), 'change': str(money(b - a)),
-                 'change_pct': str(((b - a) * 100 / a).quantize(Decimal('0.1'))) if a else None} for k, l, a, b in lines]
-        growth = Decimal(during['orders']) - Decimal(before['orders'])
-        extra_cost = money(cost / growth) if growth > 0 else None
-        enough = days >= 7 and during['orders'] >= 30
-        actual_vs = Decimal(during['profit']) - Decimal(before['profit'])
-        return Response({'state': 'running' if end < last else 'finished', 'offer': {'code': o.code, 'status': o.status},
-                         'days': days, 'planned_days': planned, 'uses': used.count(), 'rows': rows,
-                         'before': {'orders': before['orders'], 'profit': before['profit'], 'from': before['from'], 'to': before['to']},
-                         'order_growth': str(growth), 'cost_per_extra_order': extra_cost and str(extra_cost),
-                         'profit_change': str(money(actual_vs)),
-                         'result': verdict(Decimal(forecast['vs_none']) * share, actual_vs, enough),
-                         'notes': ['Compared with the same number of days just before the offer. Other things (festivals, weather, new shops) '
-                                   'also change orders, so the extra orders are an estimate.',
-                                   *([] if enough else ['Wait for at least 7 days and 30 orders before deciding.']), *during['notes']]})
+        return Response(forecast_actual(s))
+
+
+def forecast_actual(s):
+    """The saved forecast next to what really happened (used by the page and the reports)."""
+    o = s.offer
+    town = (o.towns or [''])[0]
+    start = timezone.localtime(o.starts_at).date()
+    last = timezone.localtime(o.ends_at - timedelta(seconds=1)).date()
+    end = min(last, timezone.localdate())
+    if o.status in ('pending', 'rejected') or end < start:
+        return {'state': 'not_started', 'offer': {'code': o.code, 'status': o.status}}
+    days, planned = (end - start).days + 1, (last - start).days + 1
+    share = Decimal(days) / planned
+    forecast = s.result['rows'][2]
+    before = actuals(town, start - timedelta(days=days), start - timedelta(days=1), s.values)       # same length, just before
+    during = actuals(town, start, end, s.values)
+    used = UniverinOfferUse.objects.filter(offer=o, released_at__isnull=True)
+    cost = used.aggregate(s=Sum('discount'))['s'] or D0
+    f = lambda k: money(Decimal(forecast[k]) * share)
+    lines = [('orders', 'Completed orders', f('orders'), Decimal(during['orders'])),
+             ('food', 'Food sold', f('food'), Decimal(during['food'])),
+             ('cost', 'Offer cost', f('promo'), money(cost)),
+             ('revenue', 'UNIVERIN income', f('revenue'), Decimal(during['income'])),
+             ('rider', 'Rider incentives', f('rider_extra'), Decimal(during['rider_extra'])),
+             ('contribution', 'UNIVERIN keeps', f('contribution'), Decimal(during['contribution'])),
+             ('profit', 'Profit or loss', f('profit'), Decimal(during['profit']))]
+    rows = [{'key': k, 'label': l, 'forecast': str(a), 'actual': str(b), 'change': str(money(b - a)),
+             'change_pct': str(((b - a) * 100 / a).quantize(Decimal('0.1'))) if a else None} for k, l, a, b in lines]
+    growth = Decimal(during['orders']) - Decimal(before['orders'])
+    extra_cost = money(cost / growth) if growth > 0 else None
+    enough = days >= 7 and during['orders'] >= 30
+    actual_vs = Decimal(during['profit']) - Decimal(before['profit'])
+    return ({'state': 'running' if end < last else 'finished', 'offer': {'code': o.code, 'status': o.status},
+                     'days': days, 'planned_days': planned, 'uses': used.count(), 'rows': rows,
+                     'before': {'orders': before['orders'], 'profit': before['profit'], 'from': before['from'], 'to': before['to']},
+                     'order_growth': str(growth), 'cost_per_extra_order': extra_cost and str(extra_cost),
+                     'profit_change': str(money(actual_vs)),
+                     'result': verdict(Decimal(forecast['vs_none']) * share, actual_vs, enough),
+                     'notes': ['Compared with the same number of days just before the offer. Other things (festivals, weather, new shops) '
+                               'also change orders, so the extra orders are an estimate.',
+                               *([] if enough else ['Wait for at least 7 days and 30 orders before deciding.']), *during['notes']]})
