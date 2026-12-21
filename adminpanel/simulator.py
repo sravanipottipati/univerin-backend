@@ -69,53 +69,79 @@ def clean(raw, base):
     return out, None
 
 
-def order(values, model, km, rules=None):
-    """One order, line by line. Every rupee is in one of: buyer pays, passes through, UNIVERIN income, UNIVERIN cost."""
+def offer_amounts(offer, food_value, seller_value):
+    """(UNIVERIN pays, restaurant pays) for one order, from an offer's rules."""
+    if not offer or food_value < money(offer.get('min_order') or 0):
+        return D0, D0
+    value = Decimal(str(offer.get('discount_value') or 0))
+    off = money(food_value * value / 100) if offer.get('discount_type') == 'percent' else money(value)
+    if offer.get('discount_type') == 'percent' and offer.get('max_discount'):
+        off = min(off, money(offer['max_discount']))
+    off = min(off, food_value)
+    by = offer.get('funded_by', 'univerin')
+    ours = off if by == 'univerin' else D0 if by == 'restaurant' else money(off * Decimal(str(offer.get('univerin_share') or 50)) / 100)
+    return ours, min(off - ours, seller_value)
+
+
+def order(values, model, km, rules=None, offer=None):
+    """One order, line by line. Every rupee is in one of: buyer pays, passes through, UNIVERIN income, UNIVERIN cost.
+    `offer` (optional): discount rules, free_delivery, reward (₹ of buyer rewards used on this order)."""
     rules = replace(rules or rules_from_config(active_config()), pricing_model=model)
     v = {k: Decimal(x) for k, x in values.items()}
     food = money(v['food_value'])
     b = calculate([LineItem(food, 1)], km, rules)
     discount = min(money(v['buyer_discount']), b.food_value)
-    if discount:
-        b = calculate([LineItem(food, 1)], km, rules, Discounts(univerin_funded=discount))
-    gateway = money(b.customer_total * v['gateway_rate'] / 100)
+    ours, theirs = offer_amounts(offer, b.food_value, b.seller_food_value)
+    reward = D0 if model == MODEL_B else money((offer or {}).get('reward') or 0)     # Model B: no automatic rewards
+    ours = min(discount + ours + reward, b.food_value - theirs)
+    if ours or theirs:
+        b = calculate([LineItem(food, 1)], km, rules, Discounts(restaurant_funded=theirs, univerin_funded=ours))
+    free = D0
+    if (offer or {}).get('free_delivery') and b.customer_delivery_fee:
+        free = b.customer_delivery_fee + b.delivery_gst                     # UNIVERIN pays it; the rider is still paid
+    gateway = money((b.customer_total - free) * v['gateway_rate'] / 100)
     gateway_gst = money(gateway * v['gateway_gst_rate'] / 100)
-    rider_extra = money(v['rider_extra'])
-    refunds = money(b.customer_total * v['refund_rate'] / 100)       # a refunded order's money is UNIVERIN's loss
+    rider_extra = money(v['rider_extra'] + Decimal(str((offer or {}).get('rider_extra') or 0)))
+    refunds = money((b.customer_total - free) * v['refund_rate'] / 100)       # a refunded order's money is UNIVERIN's loss
     income = b.commission if model == MODEL_B else b.remaining_margin - b.margin_gst
-    contribution = b.univerin_revenue - gateway - gateway_gst - rider_extra - refunds
+    contribution = b.univerin_revenue - free - gateway - gateway_gst - rider_extra - refunds
     a = model == MODEL_A
     lines = [
         ('buyer', 'Food the buyer sees', b.food_value), ('buyer', 'GST on food', b.restaurant_gst),
         ('buyer', 'Delivery fee' + (' (free)' if b.free_delivery else ''), b.customer_delivery_fee), ('buyer', 'GST on delivery', b.delivery_gst),
         ('buyer', 'Platform fee', b.platform_fee), ('buyer', 'GST on platform fee', b.platform_gst),
-        ('buyer', 'UNIVERIN discount', -b.univerin_discount), ('total', 'Buyer pays', b.customer_total),
+        ('buyer', 'Restaurant discount', -b.restaurant_discount), ('buyer', 'UNIVERIN discount', -b.univerin_discount),
+        ('buyer', 'Free delivery', -free), ('total', 'Buyer pays', b.customer_total - free),
         ('pass', 'To the restaurant', b.restaurant_settlement), ('pass', 'To the rider', b.partner_compensation),
         ('pass', 'GST to the government', b.gst_liability),
         ('income', 'UNIVERIN margin left after rider share' if a else 'Commission (10%)', income),
         ('income', 'Platform fee', b.platform_fee),
-        ('cost', 'UNIVERIN discount', -b.univerin_discount),
+        ('cost', 'UNIVERIN discount and rewards', -b.univerin_discount), ('cost', 'Free delivery', -free),
         ('cost', 'Razorpay charge', -gateway), ('cost', 'GST on Razorpay charge', -gateway_gst),
         ('cost', 'Extra rider incentive', -rider_extra), ('cost', 'Refunds (average)', -refunds),
         ('total', 'UNIVERIN keeps (contribution)', contribution),
     ]
     rows = [{'group': g, 'label': l, 'amount': str(money(x))} for g, l, x in lines if x or g == 'total']
-    return {'model': model, 'km': str(km), 'rows': rows, 'contribution': contribution, 'buyer_pays': b.customer_total,
+    return {'model': model, 'km': str(km), 'rows': rows, 'contribution': contribution, 'buyer_pays': b.customer_total - free,
             'rider_gets': b.partner_compensation + rider_extra, 'restaurant_gets': b.restaurant_settlement,
             'revenue': b.univerin_revenue + b.univerin_discount, 'discount': b.univerin_discount,
-            'costs': gateway + gateway_gst + rider_extra + refunds, 'food': b.food_value}
+            'costs': gateway + gateway_gst + rider_extra + refunds + free, 'food': b.food_value, 'gateway': gateway + gateway_gst,
+            'rider_extra': rider_extra, 'promo': b.univerin_discount + free}
 
 
-def average(values, rules=None):
+AVG_KEYS = ('contribution', 'buyer_pays', 'rider_gets', 'revenue', 'discount', 'costs', 'food', 'gateway', 'rider_extra', 'promo')
+
+
+def average(values, rules=None, offer=None):
     """One average order, from the Model A / B mix and the distance mix."""
     v = {k: Decimal(x) for k, x in values.items()}
     share_a = v['model_a_share'] / 100
-    total = {k: D0 for k in ('contribution', 'buyer_pays', 'rider_gets', 'revenue', 'discount', 'costs', 'food')}
+    total = {k: D0 for k in AVG_KEYS}
     for model, w in ((MODEL_A, share_a), (MODEL_B, 1 - share_a)):
         for key, km in KM:
             weight = w * v[key] / 100
             if weight:
-                o = order(values, model, km, rules)
+                o = order(values, model, km, rules, offer)
                 for k in total:
                     total[k] += o[k] * weight
     return {k: money(x) for k, x in total.items()}

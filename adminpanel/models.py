@@ -414,3 +414,19 @@ class SimulatorAssumptions(models.Model):
 
     class Meta:
         ordering = ['-id']
+
+
+class SimulatorScenario(models.Model):
+    """A saved simulation. It keeps its own copy of the settings and the result, so later setting changes never alter it."""
+    KINDS = (('offer', 'Offer'), ('rider', 'Rider incentive'), ('rewards', 'Buyer rewards'), ('combined', 'Combined campaign'))
+    name = models.CharField(max_length=80)
+    kind = models.CharField(max_length=10, choices=KINDS, default='combined')
+    campaign = models.JSONField()
+    values = models.JSONField()
+    result = models.JSONField()
+    settings_version = models.PositiveIntegerField(default=0)
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-id']
