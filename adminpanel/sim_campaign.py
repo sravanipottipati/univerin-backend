@@ -137,10 +137,17 @@ def campaign_warnings(values, c, plain, mix, expected, need):
     return out
 
 
+def _can_send(s):
+    from .sim_actual import handoff_error
+    return not handoff_error(s)
+
+
 def scenario_json(s, full=False):
     rows = s.result.get('rows') or []
     d = {'id': s.id, 'name': s.name, 'kind': s.kind, 'kind_label': s.get_kind_display(), 'by': s.created_by,
-         'at': s.created_at.isoformat(), 'settings_version': s.settings_version, 'expected': rows[2] if len(rows) > 2 else None}
+         'at': s.created_at.isoformat(), 'settings_version': s.settings_version, 'expected': rows[2] if len(rows) > 2 else None,
+         'days': s.campaign.get('days'), 'status': s.status, 'status_label': s.get_status_display(), 'decided_by': s.decided_by, 'decision_note': s.decision_note,
+         'offer': s.offer_id and {'code': s.offer.code, 'status': s.offer.status}, 'can_send': _can_send(s)}
     if full:
         d.update(campaign=s.campaign, values=s.values, result=s.result)
     return d
@@ -177,7 +184,7 @@ class ScenariosView(AdminView):
         ids = [i for i in (request.query_params.get('ids') or '').split(',') if i.isdigit()][:4]
         if ids:
             return Response({'scenarios': [scenario_json(s, True) for s in SimulatorScenario.objects.filter(id__in=ids)]})
-        return Response({'scenarios': [scenario_json(s) for s in SimulatorScenario.objects.all()[:100]]})
+        return Response({'scenarios': [scenario_json(s) for s in SimulatorScenario.objects.select_related('offer')[:100]]})
 
     def post(self, request):
         me = request.user

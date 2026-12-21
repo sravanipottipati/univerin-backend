@@ -425,6 +425,13 @@ class SimulatorScenario(models.Model):
     values = models.JSONField()
     result = models.JSONField()
     settings_version = models.PositiveIntegerField(default=0)
+    # Part 3: approval starts nothing; the offer it was sent to waits for its own approval.
+    STATUSES = (('draft', 'Saved'), ('submitted', 'Waiting for approval'), ('approved', 'Approved'), ('rejected', 'Rejected'))
+    status = models.CharField(max_length=10, choices=STATUSES, default='draft')
+    decided_by = models.CharField(max_length=120, blank=True, default='')
+    decided_at = models.DateTimeField(null=True, blank=True)
+    decision_note = models.CharField(max_length=300, blank=True, default='')
+    offer = models.ForeignKey('offers.UniverinOffer', on_delete=models.SET_NULL, null=True, blank=True, related_name='simulations')
     created_by = models.CharField(max_length=120, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
 
