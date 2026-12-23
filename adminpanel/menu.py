@@ -5,7 +5,7 @@ of their own towns, so the seller's login OTP is not needed. The same checks as 
 seller app apply (vendors/serializers.py) and every change is in the audit log.
 
 An item is never deleted here: old orders point to it. Turned off, it leaves the
-buyer's shop page. A draft made in the seller app can be published. Extras and combos stay as the seller set them in the app.
+buyer's shop page. A draft made in the seller app can be published. Extras stay as the seller set them in the app; combos can be made here too.
 """
 import json
 from decimal import Decimal, InvalidOperation
@@ -58,6 +58,7 @@ def item_json(p):
         'image': https_image_url(p.image) if p.image else None, **prices(p),
         'sizes': [{'id': str(v.id), 'name': v.name, 'available': v.is_available, **prices(v)} for v in p.variants.all()],
         'has_extras': bool(p.customisations), 'is_combo': bool(p.combo_items),
+        'combo_items': [{'name': c.get('name', ''), 'qty': c.get('qty', 1)} for c in (p.combo_items or []) if isinstance(c, dict)],
     }
 
 
@@ -154,6 +155,14 @@ def read_values(vendor, data):
     values['prep_minutes'] = data['prep_minutes']
     # As in the seller app: only a GST-registered shop has a GST rate on its items.
     values['gst_percentage'] = (data.get('gst_percentage') or 0) if (vendor.gstin or '').strip() else 0
+    # Single item or combo, as in the seller app. A form without the field leaves the combo as it is.
+    if 'is_combo' in data:
+        lines = data.get('combo_items') if data.get('is_combo') is True else []
+        if not isinstance(lines, list):
+            raise MenuError('The combo items could not be read. Please try again.')
+        if data.get('is_combo') is True and not any(isinstance(c, dict) and str(c.get('name') or '').strip() for c in lines):
+            raise MenuError('Add at least one item inside the combo.')
+        values['combo_items'] = lines
     values['is_available'] = data.get('is_available') is not False
     values['is_draft'] = data.get('is_hidden') is True
     return values
@@ -162,7 +171,7 @@ def read_values(vendor, data):
 def summary(item):
     """What the audit log keeps for one item."""
     keys = ('name', 'category', 'subcategory', 'food_type', 'cuisine', 'description', 'regular', 'offer', 'gst_percentage',
-            'prep_minutes', 'is_available', 'is_hidden')
+            'prep_minutes', 'is_available', 'is_hidden', 'combo_items')
     out = {k: item[k] for k in keys}
     out['sizes'] = [{k: s[k] for k in ('name', 'regular', 'offer', 'available')} for s in item['sizes']]
     out['photo'] = item['image'] or ''

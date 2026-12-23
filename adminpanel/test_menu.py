@@ -163,3 +163,20 @@ class MenuTests(TestCase):
         self.assertEqual((set(d['categories']), d['gst_registered']), ({'Starters', cake.name}, True))
         self.post(self.form())
         self.assertEqual(Product.objects.get().gst_percentage, D('5'))
+
+    def test_combo_like_the_seller_app(self):
+        r = self.post(self.form(name='Biryani Combo', is_combo=True,
+                                combo_items=[{'name': 'Chicken Biryani', 'qty': 1}, {'name': ' Coke ', 'qty': 2}, {'name': '', 'qty': 1}]))
+        self.assertEqual(r.status_code, 201, r.data)
+        p = Product.objects.get(name='Biryani Combo')
+        self.assertEqual(p.combo_items, [{'name': 'Chicken Biryani', 'qty': 1}, {'name': 'Coke', 'qty': 2}])
+        self.assertEqual(r.data['item']['combo_items'][1], {'name': 'Coke', 'qty': 2})
+        # A combo needs at least one item inside.
+        r = self.post(self.form(name='Empty Combo', is_combo=True, combo_items=[{'name': ' ', 'qty': 1}]))
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('inside the combo', r.data['error'])
+        # Back to a single item clears the combo; a form without the field keeps it.
+        item = self.post(self.form(name='Biryani Combo', is_combo=False, version=self.menu()['items'][0]['version']), item=p)
+        self.assertEqual(item.status_code, 200, item.data)
+        p.refresh_from_db()
+        self.assertEqual(p.combo_items, [])
