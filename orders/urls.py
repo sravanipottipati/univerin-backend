@@ -13,6 +13,7 @@ from .views import (ClearNotificationsView,submit_return, PlaceOrderView, BuyerO
                     ValidateCouponView)
 
 from .views import BuyerDeliveryTrackingView
+from .pulse import VendorPulseView
 
 urlpatterns = [
     path('<uuid:order_id>/tracking/', BuyerDeliveryTrackingView.as_view(), name='buyer-delivery-tracking'),
@@ -23,6 +24,7 @@ urlpatterns = [
     path('again/<uuid:order_id>/',               OrderAgainAddView.as_view(),        name='order-again-add'),
     path('mine/',                                BuyerOrdersView.as_view(),          name='buyer-orders'),
     path('vendor/',                              VendorOrdersView.as_view(),         name='vendor-orders'),
+    path('vendor/pulse/',                        VendorPulseView.as_view(),          name='vendor-orders-pulse'),
     path('<uuid:order_id>/',                     OrderDetailView.as_view(),          name='order-detail'),
     path('<uuid:order_id>/request-delivery/', VendorRequestDeliveryView.as_view(), name='vendor-request-delivery'),
     path('<uuid:order_id>/status/',              UpdateOrderStatusView.as_view(),    name='update-status'),
