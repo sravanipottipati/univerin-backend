@@ -3,6 +3,7 @@ from . import assistant, views
 from orders import dp_views as order_dp_views, partner_help
 
 from billing.statement import PartnerStatementView
+from orders.transfer import OrderTransferView, TakeOverView
 
 urlpatterns = [
     path('statement/<int:line_id>/', PartnerStatementView.as_view(), name='partner-statement'),
@@ -23,6 +24,8 @@ urlpatterns = [
     path("dp/orders/active/",                           order_dp_views.DPMyActiveOrderView.as_view()),
     path("dp/orders/<uuid:order_id>/accept/",           order_dp_views.DPOrderAcceptView.as_view()),
     path("dp/orders/<uuid:order_id>/reject/",           order_dp_views.DPOrderRejectView.as_view()),
+    path("dp/orders/<uuid:order_id>/transfer/",         OrderTransferView.as_view()),
+    path("dp/transfer/",                                TakeOverView.as_view()),
     path("dp/orders/<uuid:order_id>/status/",           order_dp_views.DPOrderStatusUpdateView.as_view()),
     path("dp/orders/<uuid:order_id>/problem/",          partner_help.DPProblemView.as_view()),
     path("dp/orders/<uuid:order_id>/message/",          partner_help.DPMessageView.as_view()),

@@ -12,7 +12,7 @@ from orders.models import DeliveryOffer, DeliveryProblem, Order
 
 def create_next_delivery_offer(order_id):
     """
-    Create a 30-second offer for the nearest eligible DP.
+    Create an offer (DP_OFFER_SECONDS, 20 seconds) for the nearest eligible DP.
 
     Returns the new DeliveryOffer, or None when dispatch
     cannot proceed.
@@ -89,7 +89,7 @@ def create_next_delivery_offer(order_id):
                 delivery_partner=dp.user,
                 status="pending",
                 expires_at=timezone.now() + timedelta(
-                    seconds=batching.BUSY_OFFER_SECONDS if extra else 30
+                    seconds=batching.BUSY_OFFER_SECONDS if extra else settings.DP_OFFER_SECONDS
                 ),
                 **(extra or {}),
             )

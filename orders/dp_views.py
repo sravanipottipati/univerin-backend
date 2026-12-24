@@ -248,6 +248,11 @@ class DPOrderRejectView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request, order_id):
+        from django.conf import settings as conf
+        if not getattr(conf, 'DP_OFFER_REJECT_ENABLED', False):
+            # Founder, 24 Dec 2026: riders do not decline; the offer passes to the next rider by itself.
+            return Response({'error': 'Orders cannot be declined. If you cannot take it, leave it: it goes to the next rider by itself.'},
+                            status=http_status.HTTP_409_CONFLICT)
         if not _is_dp(request):
             return Response(
                 {"error": "Not a delivery partner account"},

@@ -1,4 +1,4 @@
-from django.test import TestCase
+from django.test import TestCase, override_settings
 from django.utils import timezone
 from rest_framework.test import APIRequestFactory, force_authenticate
 
@@ -9,6 +9,7 @@ from orders.dispatch_service import create_next_delivery_offer
 from delivery_partner.test_matching import NearbyDeliveryPartnerMatchingTests
 
 
+@override_settings(DP_OFFER_REJECT_ENABLED=True)   # off by default since 24 Dec 2026
 class DeliveryPartnerRejectionTests(TestCase):
 
     def setUp(self):

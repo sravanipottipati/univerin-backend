@@ -630,3 +630,26 @@ class DeliveryProblem(models.Model):
     class Meta:
         ordering = ['-created_at']
         indexes = [models.Index(fields=['order', 'kind'])]
+
+
+class OrderTransfer(models.Model):
+    """A rider who cannot finish (vehicle problem, accident…) hands the order to another rider (founder, 24 Dec 2026).
+
+    The first rider gets a 6-digit code; the rider who takes over types it in their app, standing next to them,
+    so the food goes hand to hand. Kept forever: who handed what to whom and why."""
+    REASONS = (('vehicle', 'Vehicle problem'), ('accident', 'Accident'), ('health', 'Not well'), ('other', 'Other'))
+    STATUSES = (('open', 'Waiting for the other rider'), ('done', 'Handed over'), ('cancelled', 'Cancelled'))
+    order = models.ForeignKey(Order, on_delete=models.CASCADE, related_name='transfers')
+    from_partner = models.ForeignKey(User, on_delete=models.PROTECT, related_name='transfers_out')
+    to_partner = models.ForeignKey(User, null=True, blank=True, on_delete=models.PROTECT, related_name='transfers_in')
+    reason = models.CharField(max_length=10, choices=REASONS)
+    note = models.CharField(max_length=200, blank=True, default='')
+    stage = models.CharField(max_length=20, blank=True, default='')   # dp_status when it was asked
+    code = models.CharField(max_length=6)
+    status = models.CharField(max_length=10, choices=STATUSES, default='open', db_index=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+    expires_at = models.DateTimeField()
+    done_at = models.DateTimeField(null=True, blank=True)
+
+    class Meta:
+        ordering = ['-created_at']

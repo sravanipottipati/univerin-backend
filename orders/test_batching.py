@@ -116,7 +116,7 @@ class BatchingTests(TestCase):
         free, new = self.partner(0.3), self.order(self.b, 3.2)
         first = self.offer(new)
         self.assertEqual((first.delivery_partner_id, first.kind), (free.user_id, 'normal'))
-        with self.captureOnCommitCallbacks(execute=True):
+        with self.captureOnCommitCallbacks(execute=True), self.settings(DP_OFFER_REJECT_ENABLED=True):
             self.assertEqual(self.api(free).post(f'/api/dp/orders/{new.pk}/reject/').status_code, 200)
         second = DeliveryOffer.objects.get(order=new, status='pending')
         self.assertEqual((second.delivery_partner_id, second.kind), (self.rider.user_id, 'same_route'))

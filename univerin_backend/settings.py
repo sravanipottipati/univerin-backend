@@ -301,6 +301,10 @@ RAZORPAY_AUTO_REFUNDS_ENABLED = (
 AUTO_SETTLEMENTS_ENABLED = os.environ.get("AUTO_SETTLEMENTS_ENABLED", "False") == "True"
 # Daily reminder to delivery partners holding cash-on-delivery money (adminpanel/partner_cash.py).
 PARTNER_CASH_REMINDERS_ENABLED = os.environ.get("PARTNER_CASH_REMINDERS_ENABLED", "False") == "True"
+# Delivery offers (founder, 24 Dec 2026): 20 seconds to accept, and riders cannot decline; an offer
+# they do not want simply passes to the next rider. Both can be changed in Railway without a new app.
+DP_OFFER_SECONDS = int(os.environ.get("DP_OFFER_SECONDS", "20"))
+DP_OFFER_REJECT_ENABLED = os.environ.get("DP_OFFER_REJECT_ENABLED", "False") == "True"
 # Automatic runs are approved for lines up to this amount (₹); bigger lines wait. 0 = approve by hand.
 SETTLEMENT_AUTO_APPROVE_LIMIT = int(os.environ.get("SETTLEMENT_AUTO_APPROVE_LIMIT", "5000"))
 

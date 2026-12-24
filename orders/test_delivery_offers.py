@@ -137,7 +137,7 @@ class DeliveryOfferConstraintTests(TestCase):
             offer.expires_at - before_dispatch
         ).total_seconds()
 
-        self.assertGreaterEqual(offer_duration, 30)
+        self.assertGreaterEqual(offer_duration, 20)   # 20 seconds since 24 Dec 2026
         self.assertLess(offer_duration, 35)
 
         order.refresh_from_db()
