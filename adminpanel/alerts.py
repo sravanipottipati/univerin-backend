@@ -218,6 +218,9 @@ def find_problems(now=None):
         add(f'rule_expiring:{rule.id}', kind='rule_expiring', severity='info',
             title=f'Commercial rule ends on {timezone.localtime(rule.ends_at):%d %b}: {rule.name}',
             detail='Make a new version if it should continue.', entity='commercial_rule', entity_id=str(rule.id))
+    # Delivery partners holding more cash than the limit.
+    from .partner_cash import cash_problems
+    out.update(cash_problems(now))
     return out
 
 

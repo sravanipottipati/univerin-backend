@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -47,7 +47,11 @@ urlpatterns = [
     path('partners/<uuid:partner_id>/', partners.PartnerDetailView.as_view()),
     path('settlements/', settlements.SettlementsView.as_view()),
     path('settlements/<int:settlement_id>/', settlements.SettlementDetailView.as_view()),
+    path('settlements/<int:settlement_id>/lines/<int:line_id>/statement/', settlements.SettlementLineStatementView.as_view()),
     path('settlements/<int:settlement_id>/lines/<int:line_id>/<str:action>/', settlements.SettlementLineView.as_view()),
+    path('partner-cash/', partner_cash.PartnerCashView.as_view()),
+    path('partner-cash/limit/', partner_cash.PartnerCashLimitView.as_view()),
+    path('partner-cash/<str:partner_id>/remind/', partner_cash.PartnerCashRemindView.as_view()),
     path('settlements/<int:settlement_id>/<str:action>/', settlements.SettlementActionView.as_view()),
     path('feedback/', feedback.FeedbackListView.as_view()),
     path('feedback/<int:feedback_id>/<str:action>/', feedback.FeedbackActionView.as_view()),

@@ -82,6 +82,15 @@ class Command(BaseCommand):
                     except Exception as exc:
                         self.stderr.write(f"Error making daily bonus: {exc}")
 
+                    # Partners holding cash-on-delivery money: one reminder a day (switch PARTNER_CASH_REMINDERS_ENABLED).
+                    try:
+                        from adminpanel.partner_cash import run_daily_reminders
+                        sent = run_daily_reminders()
+                        if sent:
+                            self.stdout.write(f"Cash reminders sent to {sent} partner(s).")
+                    except Exception as exc:
+                        self.stderr.write(f"Error sending cash reminders: {exc}")
+
                     # Yesterday's settlement drafts, once a day after 6 AM (T+1).
                     try:
                         from adminpanel.settlements import run_daily

@@ -442,3 +442,16 @@ class SettlementLineView(AdminView):
                   before={'status': before}, after={'payee': line.payee_name, 'amount': money(line.amount),
                                                      'status': line.status, 'reference': line.payment_ref})
         return Response({'ok': True, 'line': line_json(line, me)})
+
+
+class SettlementLineStatementView(AdminView):
+    """Payment statement PDF of one line, to send to the restaurant or partner (founder, 24 Dec 2026)."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request, settlement_id, line_id):
+        s = get_visible(request.user, settlement_id)
+        line = s and s.lines.filter(id=line_id).first()
+        if not line:
+            return Response({'error': 'Not found'}, status=404)
+        from billing.statement import pdf_response
+        return pdf_response(line)

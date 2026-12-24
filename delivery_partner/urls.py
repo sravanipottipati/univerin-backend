@@ -2,7 +2,10 @@ from django.urls import path
 from . import assistant, views
 from orders import dp_views as order_dp_views, partner_help
 
+from billing.statement import PartnerStatementView
+
 urlpatterns = [
+    path('statement/<int:line_id>/', PartnerStatementView.as_view(), name='partner-statement'),
     path("dp/onboarding/vehicle/",   views.DPOnboardingVehicleView.as_view()),
     path("dp/onboarding/documents/", views.DPOnboardingDocumentsView.as_view()),
     path("dp/onboarding/status/",    views.DPOnboardingStatusView.as_view()),
