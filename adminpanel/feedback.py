@@ -5,6 +5,7 @@ from django.utils import timezone
 from rest_framework.response import Response
 
 from users.models import Feedback
+from vendors.image_url import https_image_url
 
 from .auth import AdminPermission, audit
 from .dashboard import allowed_towns, town_q
@@ -12,7 +13,7 @@ from .views import AdminView
 
 
 def scoped(admin):
-    qs = Feedback.objects.select_related('user')
+    qs = Feedback.objects.select_related('user').prefetch_related('photos')
     towns = allowed_towns(admin)
     return qs if towns is None else qs.filter(town_q('town', towns))
 
@@ -21,7 +22,8 @@ def feedback_json(f):
     return {'id': f.id, 'kind': f.kind, 'role': f.role, 'town': f.town, 'rating': f.rating, 'message': f.message,
             'name': f.user.full_name, 'phone': f.user.phone_number or '', 'app_version': f.app_version,
             'at': f.created_at.isoformat(), 'status': f.status, 'reply': f.reply, 'replied_by': f.replied_by,
-            'replied_at': f.replied_at and f.replied_at.isoformat()}
+            'replied_at': f.replied_at and f.replied_at.isoformat(), 'error_code': f.error_code,
+            'photos': [https_image_url(p.image) for p in f.photos.all()]}
 
 
 class FeedbackListView(AdminView):

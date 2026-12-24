@@ -221,6 +221,8 @@ def find_problems(now=None):
     # Delivery partners holding more cash than the limit.
     from .partner_cash import cash_problems
     out.update(cash_problems(now))
+    from .app_errors import error_problems
+    out.update(error_problems(now))
     return out
 
 

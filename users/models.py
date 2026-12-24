@@ -1,4 +1,5 @@
 from django.db import models
+from cloudinary.models import CloudinaryField
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager
 import uuid
 import random
@@ -205,6 +206,7 @@ class Feedback(models.Model):
     rating      = models.PositiveSmallIntegerField(null=True, blank=True)
     message     = models.CharField(max_length=1000)
     app_version = models.CharField(max_length=20, blank=True, default='')
+    error_code  = models.CharField(max_length=12, blank=True, default='')   # E-1234 from the app's error screen
     status      = models.CharField(max_length=10, choices=STATUSES, default='new', db_index=True)
     reply       = models.CharField(max_length=1000, blank=True, default='')
     replied_by  = models.CharField(max_length=120, blank=True, default='')
@@ -226,3 +228,46 @@ class OfferMessageChoice(models.Model):
 
     class Meta:
         ordering = ['-id']
+
+
+class FeedbackPhoto(models.Model):
+    """A screenshot sent with feedback (up to 3), founder 22 Dec 2026."""
+    feedback = models.ForeignKey(Feedback, on_delete=models.CASCADE, related_name='photos')
+    image = CloudinaryField('image', folder='univerin/feedback')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class AppErrorGroup(models.Model):
+    """One kind of app error (same message and place), counted every time it happens (founder 22 Dec 2026)."""
+    fingerprint = models.CharField(max_length=64, unique=True)
+    message = models.CharField(max_length=500)
+    stack = models.TextField(blank=True, default='')
+    screen = models.CharField(max_length=80, blank=True, default='')
+    count = models.PositiveIntegerField(default=0)
+    first_seen = models.DateTimeField()
+    last_seen = models.DateTimeField(db_index=True)
+    last_version = models.CharField(max_length=20, blank=True, default='')
+    resolved_at = models.DateTimeField(null=True, blank=True)
+    resolved_by = models.CharField(max_length=120, blank=True, default='')
+
+    class Meta:
+        ordering = ['-last_seen']
+
+
+class AppErrorEvent(models.Model):
+    """One time an error happened on one phone. The code (E-1234) is what the user sees and can tell support."""
+    group = models.ForeignKey(AppErrorGroup, on_delete=models.CASCADE, related_name='events')
+    user = models.ForeignKey(User, null=True, blank=True, on_delete=models.SET_NULL, related_name='+')
+    code = models.CharField(max_length=12, db_index=True)
+    fatal = models.BooleanField(default=False)
+    screen = models.CharField(max_length=80, blank=True, default='')
+    app_version = models.CharField(max_length=20, blank=True, default='')
+    platform = models.CharField(max_length=20, blank=True, default='')
+    device = models.CharField(max_length=80, blank=True, default='')
+    role = models.CharField(max_length=20, blank=True, default='')
+    town = models.CharField(max_length=100, blank=True, default='')
+    happened_at = models.DateTimeField()
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-happened_at']

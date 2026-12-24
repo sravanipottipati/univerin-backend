@@ -1,3 +1,4 @@
+from .app_errors import AppErrorReportView
 from django.urls import path
 from .views import (RegisterView, LoginView, firebase_otp_login, send_login_otp, verify_login_otp, send_register_otp, verify_register_otp, ProfileView,
                     AddressListView, AddressDetailView, SetDefaultAddressView,
@@ -13,6 +14,7 @@ from .offer_messages import OfferMessagesView
 
 urlpatterns = [
     path('offer-messages/', OfferMessagesView.as_view()),
+    path('app-errors/', AppErrorReportView.as_view()),
     # ─── AUTH ─────────────────────────────────────────────────────────────────
     path('register/',                            RegisterView.as_view(),           name='register'),
     path('firebase-login/',                      firebase_otp_login,               name='firebase-login'),
