@@ -58,6 +58,7 @@ class StatementTests(TestCase):
         app = APIClient(); app.force_authenticate(self.dp)
         r = app.get(f'/api/statement/{lid}/')
         self.assertEqual(r.status_code, 200)
+        self.assertEqual(app.get('/api/dp/earnings/').data['payouts'][0]['id'], lid)
         from billing.models import SettlementLine
         self.assertTrue(statement_pdf(SettlementLine.objects.get(id=lid)).startswith(b'%PDF'))
         seller = APIClient(); seller.force_authenticate(self.owner)

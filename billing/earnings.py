@@ -89,6 +89,15 @@ def seller_summary(vendor):
                             'deductions': money(p['food'] - p['you_get'])} for k, p in periods.items()}}
 
 
+def partner_payouts(user, limit=30):
+    """Approved settlements for this delivery partner, newest first, with a statement each (24 Dec 2026)."""
+    lines = (SettlementLine.objects.filter(partner=user, settlement__status='approved')
+             .select_related('settlement').order_by('-settlement__period_to', '-id')[:limit])
+    return [{'id': l.id, 'from': l.settlement.period_from.isoformat(), 'to': l.settlement.period_to.isoformat(),
+             'orders': l.orders, 'amount': money(l.amount), 'status': l.status,
+             'paid_at': l.paid_at and l.paid_at.isoformat(), 'reference': l.payment_ref} for l in lines]
+
+
 def seller_payouts(vendor, limit=60):
     """Approved settlements for this restaurant, newest first. Drafts are not shown: they can still change."""
     lines = (SettlementLine.objects.filter(vendor=vendor, settlement__status='approved')

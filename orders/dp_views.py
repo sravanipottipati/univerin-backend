@@ -613,6 +613,7 @@ class DPEarningsView(APIView):
             'week_incentives': str(week_incentive),
             'recent': recent,
             **partner_balance(request.user),
+            'payouts': __import__('billing.earnings', fromlist=['partner_payouts']).partner_payouts(request.user),
             'rating': {k: v for k, v in __import__('delivery_partner.ratings', fromlist=['summary']).summary(request.user.id).items()
                        if k in ('average', 'count', 'top_tags')},
         }, status=http_status.HTTP_200_OK)
