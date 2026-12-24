@@ -42,7 +42,8 @@ ROLES = [
     ('restaurant_manager', 'Restaurant Manager', 30, AREA_VIEW + ['restaurants.view', 'restaurants.manage', 'orders.view'], ''),
     ('delivery_ops', 'Delivery Operations Manager', 30, AREA_VIEW + ['partners.view', 'partners.manage', 'orders.view', 'orders.manage'], ''),
     ('fleet_supervisor', 'Fleet Supervisor', 30, AREA_VIEW + ['partners.view', 'partners.manage', 'orders.view'], ''),
-    ('catalog_manager', 'Catalog Manager', 30, AREA_VIEW + ['catalog.manage', 'restaurants.view'], ''),
+    # Founder, 24 Dec 2026: only the restaurants of their towns and their menus; no orders, sales or bank details.
+    ('catalog_manager', 'Catalog Manager', 30, ['catalog.manage', 'restaurants.view'], 'Adds and edits menus of restaurants in assigned towns.'),
     ('support', 'Customer Support Executive', 30, AREA_VIEW + ['orders.view', 'buyers.view', 'restaurants.view'], ''),
     ('finance_admin', 'Finance Administrator', 30, AREA_VIEW + ['finance.view', 'finance.manage', 'orders.view', 'reports.export'], ''),
     ('marketing_admin', 'Marketing Administrator', 30, AREA_VIEW + ['promotions.manage', 'restaurants.view'], ''),

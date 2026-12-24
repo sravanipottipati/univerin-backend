@@ -133,32 +133,36 @@ class RestaurantDetailView(AdminView):
         history = list(
             AuditLog.objects.filter(entity='restaurant', entity_id=str(v.id)).order_by('-id')[:20]
             .values('created_at', 'actor_email', 'action', 'reason'))
+        me = request.user
+        # A Catalog Manager sees only shop details and the menu (founder, 24 Dec 2026).
+        business = me.can('orders.view')
+        papers = me.can('restaurants.manage') or me.can('compliance.manage') or me.can('finance.view')
         data = row(v)
         data.update({
             'description': v.description or '', 'address': v.address, 'state_name': v.state,
-            'login_number': login_number_info(v, request.user),
+            'login_number': login_number_info(v, request.user) if me.can('restaurants.manage') else None,
             'owner_phone': v.user.phone_number, 'owner_email': v.user.email or '',
             'opening_time': v.opening_time, 'closing_time': v.closing_time, 'weekly_off': v.weekly_off,
             'delivery_type': v.get_delivery_type_display(), 'delivery_radius_km': v.delivery_radius,
             'estimated_delivery_time': v.estimated_delivery_time, 'min_order': money(free_delivery_above(v)),
             'banner': image_url(v.banner_image),
             'location': {'lat': v.latitude, 'lng': v.longitude} if v.latitude and v.longitude else None,
-            'compliance': {
+            'compliance': None if not papers else {
                 'fssai_number': v.fssai_number or '', 'fssai_certificate': image_url(v.fssai_certificate),
                 'gstin': v.gstin or '', 'pan': mask(v.pan, 4),
                 'bank_name': v.bank_name or '', 'bank_account_name': v.bank_account_name or '',
                 'bank_account': mask(v.bank_account_number, 4), 'ifsc': v.bank_ifsc_code or '',
             },
-            'last_30_days': {
+            'last_30_days': None if not business else {
                 'orders': agg['orders'], 'sales': money(agg['sales']), 'rejected_by_restaurant': agg['rejected'],
                 'cancel_rate': round(agg['failed'] / agg['orders'] * 100, 1) if agg['orders'] else 0.0,
             },
-            'recent_orders': [{'order_number': o.order_number, 'status': o.status, 'total': money(o.total_amount),
+            'recent_orders': None if not business else [{'order_number': o.order_number, 'status': o.status, 'total': money(o.total_amount),
                                'created_at': o.created_at.isoformat()} for o in recent],
             'history': [{'at': h['created_at'].isoformat(), 'by': h['actor_email'], 'action': h['action'],
                          'reason': h['reason']} for h in history],
             'can_manage': request.user.can('restaurants.manage'), 'can_menu': request.user.can('catalog.manage'),
-            'billing_model': __import__('adminpanel.model_requests', fromlist=['model_info']).model_info(v, request.user),
+            'billing_model': __import__('adminpanel.model_requests', fromlist=['model_info']).model_info(v, request.user) if business else None,
             'is_senior': is_senior(request.user),
             'town_choices': [t.name for t in Town.objects.order_by('name') if request.user.sees_town(t.name)]
                             if request.user.can('restaurants.manage') else [],
