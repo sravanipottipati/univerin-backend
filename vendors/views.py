@@ -494,6 +494,9 @@ class SearchView(APIView):
                 'name':                  p.name,
                 'price':                 pricer.price(p.vendor, str(p.price)),
                 'category':              p.category,
+                # Veg mode on the website and app (25 Dec 2026)
+                'food_type':             p.food_type or '',
+                'is_veg':                p.is_veg,
                 'description':           p.description or '',
                 'image_url':             p.image.url if p.image else None,
                 'shop_name':             p.vendor.shop_name,
