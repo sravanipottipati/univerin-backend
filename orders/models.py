@@ -82,6 +82,7 @@ class Order(models.Model):
     delivery_longitude = models.FloatField(null=True, blank=True)
     # Optional number of the person receiving the order (blank = the buyer).
     receiver_phone   = models.CharField(max_length=10, blank=True, default='')
+    receiver_name    = models.CharField(max_length=60, blank=True, default='')   # ordering for family (25 Dec 2026)
     instructions     = models.TextField(blank=True, null=True)
     payment_mode          = models.CharField(max_length=10, choices=PAYMENT_CHOICES, default='cod')
     # Where the buyer ordered from (25 Dec 2026): the app or the website.
@@ -658,3 +659,11 @@ class OrderTransfer(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class OrderShare(models.Model):
+    """A tracking link the buyer sends to family on WhatsApp (25 Dec 2026). Anyone with the link sees the
+    order's progress, the rider and the delivery code, but never prices, phone numbers or the payment."""
+    order      = models.OneToOneField(Order, on_delete=models.CASCADE, related_name='share')
+    token      = models.CharField(max_length=32, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)

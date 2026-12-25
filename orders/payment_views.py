@@ -238,6 +238,7 @@ def create_razorpay_only(request):
         'delivery_longitude': float(longitude),
         'notes': str(data.get('notes') or ''),
         'receiver_phone': receiver_phone,
+        'receiver_name': ' '.join(str(data.get('receiver_name') or '').split())[:60] if receiver_phone else '',
         'items': [
             {
                 'product_id': str(item['product'].pk),
@@ -649,6 +650,7 @@ def _create_order_from_verified_checkout(
                 delivery_longitude=snapshot['delivery_longitude'],
                 instructions=snapshot.get('notes', ''),
                 receiver_phone=snapshot.get('receiver_phone', ''),
+                receiver_name=snapshot.get('receiver_name', ''),
                 payment_mode='online',
                 payment_status='paid',
                 channel='web' if snapshot.get('channel') == 'web' else 'app',

@@ -635,6 +635,8 @@ class OrderDetailView(APIView):
             # Why is my order late? (25 Dec 2026)
             from .late import delay, enabled_for as delay_on
             data['delay'] = delay(order) if delay_on(user) else None
+            from .share import enabled_for as share_on
+            data['can_share'] = share_on(user)
 
         if order.vendor.user_id == user.id:
             from billing.earnings import seller_earning_json, with_money
