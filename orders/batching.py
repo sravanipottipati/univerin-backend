@@ -183,6 +183,9 @@ def busy_candidates(order, now=None):
     for dp in partners:
         if dp.user_id in skip or not enabled(dp.user) or is_restricted_review_account(dp.user.phone_number):
             continue
+        from deposits.rules import can_take_orders      # security deposit: no new orders without it
+        if not can_take_orders(dp.user):
+            continue
         current = active_orders(dp.user)
         info = evaluate(dp, current, order, now, any_route=late) if current else None
         if info:

@@ -110,6 +110,9 @@ class TakeOverView(APIView):
             return 'This code is wrong or has expired. Ask the other rider to show it again.', 404
         if t.from_partner_id == request.user.pk:
             return 'You cannot take your own order. Give this code to the rider who will take it.', 400
+        from deposits.rules import BLOCKED, can_take_orders
+        if not can_take_orders(request.user):
+            return BLOCKED, 403
         current = batching.active_orders(request.user)
         if current and not (batching.enabled(request.user) and len(current) < batching.max_orders()):
             return 'Finish your own delivery first, then you can take this order.', 409

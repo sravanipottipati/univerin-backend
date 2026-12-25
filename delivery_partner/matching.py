@@ -72,6 +72,11 @@ def find_nearby_delivery_partners(
         if has_active_delivery:
             continue
 
+        # Security deposit: a rider who must pay (or top up) gets no new offers.
+        from deposits.rules import can_take_orders
+        if not can_take_orders(dp.user):
+            continue
+
         try:
             distance = haversine_km(
                 vendor.latitude,

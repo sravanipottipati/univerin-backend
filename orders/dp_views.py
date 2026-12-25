@@ -214,6 +214,11 @@ class DPOrderAcceptView(APIView):
                     status=http_status.HTTP_409_CONFLICT
                 )
 
+            # Security deposit (founder's document v2.0): new orders only with a paid deposit.
+            from deposits.rules import BLOCKED, can_take_orders
+            if not can_take_orders(request.user):
+                return Response({'error': BLOCKED, 'deposit_required': True}, status=http_status.HTTP_403_FORBIDDEN)
+
             # One order at a time, unless this one may be added (orders/batching.py).
             current = batching.active_orders(request.user)
             if current:

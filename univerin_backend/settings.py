@@ -70,6 +70,7 @@ INSTALLED_APPS = [
     'billing',
     'adminpanel',
     'offers',
+    'deposits',
 ]
 
 MIDDLEWARE = [
@@ -305,6 +306,12 @@ PARTNER_CASH_REMINDERS_ENABLED = os.environ.get("PARTNER_CASH_REMINDERS_ENABLED"
 # they do not want simply passes to the next rider. Both can be changed in Railway without a new app.
 DP_OFFER_SECONDS = int(os.environ.get("DP_OFFER_SECONDS", "20"))
 DP_OFFER_REJECT_ENABLED = os.environ.get("DP_OFFER_REJECT_ENABLED", "False") == "True"
+# Delivery partner security deposit (founder's document v2.0): off until legal and CA review.
+# DEPOSIT_TEST_PHONES = riders who see it first; DEPOSIT_ENABLED = every rider.
+DEPOSIT_ENABLED = os.environ.get("DEPOSIT_ENABLED", "False") == "True"
+DEPOSIT_TEST_PHONES = tuple(p.strip() for p in os.environ.get("DEPOSIT_TEST_PHONES", "").split(",") if p.strip())
+# Razorpay webhook secret (set only in Railway). Without it the webhook answers 503 and the app's own check still works.
+RAZORPAY_WEBHOOK_SECRET = os.environ.get("RAZORPAY_WEBHOOK_SECRET", "")
 # Automatic runs are approved for lines up to this amount (₹); bigger lines wait. 0 = approve by hand.
 SETTLEMENT_AUTO_APPROVE_LIMIT = int(os.environ.get("SETTLEMENT_AUTO_APPROVE_LIMIT", "5000"))
 

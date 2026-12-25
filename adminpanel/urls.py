@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -49,6 +49,8 @@ urlpatterns = [
     path('settlements/<int:settlement_id>/', settlements.SettlementDetailView.as_view()),
     path('settlements/<int:settlement_id>/lines/<int:line_id>/statement/', settlements.SettlementLineStatementView.as_view()),
     path('settlements/<int:settlement_id>/lines/<int:line_id>/<str:action>/', settlements.SettlementLineView.as_view()),
+    path('deposits/', deposits_admin.DepositsView.as_view()),
+    path('deposits/amount/', deposits_admin.DepositAmountView.as_view()),
     path('app-errors/', app_errors.AppErrorsView.as_view()),
     path('app-errors/<int:group_id>/', app_errors.AppErrorDetailView.as_view()),
     path('partner-cash/', partner_cash.PartnerCashView.as_view()),

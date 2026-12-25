@@ -108,6 +108,11 @@ class DPDutyToggleView(APIView):
             )
 
         is_online = request.data.get('is_online', False)
+        # Security deposit (founder's document v2.0): no paid deposit, no going online. Going offline always works.
+        from deposits.rules import BLOCKED, can_take_orders
+        if is_online and not can_take_orders(request.user):
+            return Response({'error': BLOCKED, 'deposit_required': True, 'is_online': dp.is_online},
+                            status=status.HTTP_403_FORBIDDEN)
         dp.is_online = bool(is_online)
         if not dp.is_online:
             dp.going_home_until = None     # going home ends with the working day

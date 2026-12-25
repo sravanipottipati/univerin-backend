@@ -4,8 +4,14 @@ from orders import dp_views as order_dp_views, partner_help
 
 from billing.statement import PartnerStatementView
 from orders.transfer import OrderTransferView, TakeOverView
+from deposits import views as deposit_views
 
 urlpatterns = [
+    path('dp/deposit/', deposit_views.DepositView.as_view()),
+    path('dp/deposit/pay/', deposit_views.DepositPayView.as_view()),
+    path('dp/deposit/verify/', deposit_views.DepositVerifyView.as_view()),
+    path('dp/deposit/receipt/<str:reference>/', deposit_views.DepositReceiptView.as_view()),
+    path('payments/razorpay/webhook/', deposit_views.RazorpayWebhookView.as_view()),
     path('statement/<int:line_id>/', PartnerStatementView.as_view(), name='partner-statement'),
     path("dp/onboarding/vehicle/",   views.DPOnboardingVehicleView.as_view()),
     path("dp/onboarding/documents/", views.DPOnboardingDocumentsView.as_view()),
