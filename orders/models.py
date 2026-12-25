@@ -84,6 +84,8 @@ class Order(models.Model):
     receiver_phone   = models.CharField(max_length=10, blank=True, default='')
     instructions     = models.TextField(blank=True, null=True)
     payment_mode          = models.CharField(max_length=10, choices=PAYMENT_CHOICES, default='cod')
+    # Where the buyer ordered from (25 Dec 2026): the app or the website.
+    channel               = models.CharField(max_length=10, choices=[('app', 'App'), ('web', 'Website')], default='app', db_index=True)
     client_request_id     = models.UUIDField(null=True, blank=True, db_index=True)
     client_request_hash   = models.CharField(max_length=64, null=True, blank=True)
     payment_status        = models.CharField(max_length=20, default='pending')

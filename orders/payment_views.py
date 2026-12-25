@@ -161,6 +161,13 @@ def create_razorpay_only(request):
 
     data = request.data
 
+    # Website orders (25 Dec 2026): only when the website switch allows this buyer.
+    channel = 'web' if data.get('channel') == 'web' else 'app'
+    if channel == 'web':
+        from orders.web_ordering import web_allowed, CLOSED
+        if not web_allowed(request.user):
+            return Response({'error': CLOSED, 'web_closed': True}, status=403)
+
     try:
         vendor = Vendor.objects.get(
             id=data.get('vendor_id'),
@@ -243,6 +250,7 @@ def create_razorpay_only(request):
         # Billing phase 1: full breakdown, present only when the new engine is on.
         'billing': checkout.get('billing'),
         'billing_config_id': checkout.get('billing_config_id'),
+        'channel': channel,
     }
 
     snapshot = json.loads(json.dumps(snapshot, cls=DjangoJSONEncoder))
@@ -630,6 +638,7 @@ def _create_order_from_verified_checkout(
                 receiver_phone=snapshot.get('receiver_phone', ''),
                 payment_mode='online',
                 payment_status='paid',
+                channel='web' if snapshot.get('channel') == 'web' else 'app',
                 razorpay_order_id=razorpay_order_id,
                 razorpay_payment_id=razorpay_payment_id,
                 status='placed',

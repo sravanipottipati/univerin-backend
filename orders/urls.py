@@ -1,6 +1,7 @@
 from .views import VendorRequestDeliveryView, CodCheckoutStatusView, AddPrepTimeView, FoodReadyView
 from django.urls import path
 from . import multi_shop_payment as multi
+from .web_ordering import WebOrderingStatusView
 from .again import OrderAgainAddView, OrderAgainView
 from .views import RefundRequestView, AdminRefundView
 from .payment_views import payment_failed, create_razorpay_only, place_order_after_payment, razorpay_checkout_status, recover_razorpay_checkout
@@ -53,6 +54,7 @@ urlpatterns = [
     path('coupon/validate/',                     ValidateCouponView.as_view(),       name='validate-coupon'),
     # ─── PAYMENT ──────────────────────────────────────────────────────────────
     path('payment/failed/',                      payment_failed,                     name='payment-failed'),
+    path('web/status/', WebOrderingStatusView.as_view(), name='web-ordering-status'),
     path('payment/create-razorpay/',             create_razorpay_only,               name='create-razorpay-only'),
     path('payment/place-after-payment/',         place_order_after_payment,          name='place-after-payment'),
     # Multi-shop cart: one payment, one order per shop (orders/multi_shop_payment.py).

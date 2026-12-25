@@ -357,6 +357,11 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
+# Ordering on the website, univerin.in/order (founder, 25 Dec 2026). Shops and menus are open to
+# everyone; paying needs this switch, or the buyer's number in the test list. Online payment only.
+WEB_ORDERING_ENABLED = os.environ.get('WEB_ORDERING_ENABLED', 'False') == 'True'
+WEB_ORDERING_TEST_PHONES = tuple(p.strip() for p in os.environ.get('WEB_ORDERING_TEST_PHONES', '').split(',') if p.strip())
+
 # Buyer rewards (founder, 19 Dec 2026). They also need the new billing, and a town switched on in the admin website.
 BUYER_REWARDS_ENABLED = os.environ.get('BUYER_REWARDS_ENABLED', 'False') == 'True'
 # Part 2: bigger orders, Silver and Gold. Needs the line above, or a test phone.
