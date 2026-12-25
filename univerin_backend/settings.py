@@ -357,6 +357,14 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
+# "Your usual" suggestions (25 Dec 2026): the food a buyer usually orders at this time.
+USUAL_ENABLED = os.environ.get('USUAL_ENABLED', 'False') == 'True'
+USUAL_TEST_PHONES = tuple(p.strip() for p in os.environ.get('USUAL_TEST_PHONES', '').split(',') if p.strip())
+
+# Smart search (25 Dec 2026): spelling mistakes and Telugu words. Off = search exactly as before.
+SMART_SEARCH_ENABLED = os.environ.get('SMART_SEARCH_ENABLED', 'False') == 'True'
+SMART_SEARCH_TEST_PHONES = tuple(p.strip() for p in os.environ.get('SMART_SEARCH_TEST_PHONES', '').split(',') if p.strip())
+
 # Ordering on the website, univerin.in/order (founder, 25 Dec 2026). Shops and menus are open to
 # everyone; paying needs this switch, or the buyer's number in the test list. Online payment only.
 WEB_ORDERING_ENABLED = os.environ.get('WEB_ORDERING_ENABLED', 'False') == 'True'

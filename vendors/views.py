@@ -418,7 +418,16 @@ class SearchView(APIView):
         shops = Vendor.objects.filter(status='approved', is_visible=True)
         if town:
             shops = shops.filter(town__icontains=town)
-        shops = shops.filter(shop_name__icontains=q)
+        from .smart_search import enabled_for, rank
+        smart = enabled_for(request.user)
+        if smart:
+            # Smart search (25 Dec 2026): spelling mistakes and Telugu; exact names first.
+            exact_ids = set(shops.filter(shop_name__icontains=q).values_list('id', flat=True))
+            pool = list(shops.filter(id__in=nearby_ids) if nearby_ids is not None else shops)
+            close = rank(q, [s for s in pool if s.id not in exact_ids], lambda s: (s.shop_name,), limit=20)
+            shops = shops.filter(id__in=exact_ids | {s.id for s in close})
+        else:
+            shops = shops.filter(shop_name__icontains=q)
         if sort_by == 'rating':
             shops = shops.order_by('-rating')
         elif sort_by == 'name':
@@ -439,9 +448,17 @@ class SearchView(APIView):
         # Match the item name and, for food shops, its menu section,
         # subcategory or cuisine (Home "Explore by Category").
         from django.db.models import Q
-        products = products.filter(
-            Q(name__icontains=q) | Q(category__icontains=q)
-            | Q(subcategory__icontains=q) | Q(cuisine__icontains=q))
+        exact = Q(name__icontains=q) | Q(category__icontains=q) | Q(subcategory__icontains=q) | Q(cuisine__icontains=q)
+        smart_order = None
+        if smart:
+            exact_list = list(products.filter(exact).select_related('vendor').order_by('name')[:200])
+            seen = {p.id for p in exact_list}
+            pool = [p for p in products.select_related('vendor')[:3000] if p.id not in seen]
+            close = rank(q, pool, lambda p: (p.name, p.category, p.subcategory, p.cuisine), limit=60)
+            smart_order = exact_list + close
+            products = products.filter(id__in=[p.id for p in smart_order])
+        else:
+            products = products.filter(exact)
 
         if min_price:
             try:
@@ -468,6 +485,9 @@ class SearchView(APIView):
         from billing.choice import Pricer
         pricer = Pricer(request.user)
         product_data = []
+        if smart_order is not None and sort_by in ('relevant', '', None):
+            keep = set(products.values_list('id', flat=True))      # price filters still apply
+            products = [p for p in smart_order if p.id in keep]   # exact matches first, then the closest spellings
         for p in products:
             product_data.append({
                 'id':                    str(p.id),
