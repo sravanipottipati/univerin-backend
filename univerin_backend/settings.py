@@ -357,6 +357,10 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
+# "Why is my order late?" (25 Dec 2026): plain words about what is holding an order.
+DELAY_INFO_ENABLED = os.environ.get('DELAY_INFO_ENABLED', 'False') == 'True'
+DELAY_INFO_TEST_PHONES = tuple(p.strip() for p in os.environ.get('DELAY_INFO_TEST_PHONES', '').split(',') if p.strip())
+
 # Scheduled orders (25 Dec 2026): pay now, delivered at a chosen time.
 SCHEDULED_ORDERS_ENABLED = os.environ.get('SCHEDULED_ORDERS_ENABLED', 'False') == 'True'
 SCHEDULED_ORDERS_TEST_PHONES = tuple(p.strip() for p in os.environ.get('SCHEDULED_ORDERS_TEST_PHONES', '').split(',') if p.strip())

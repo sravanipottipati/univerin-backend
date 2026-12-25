@@ -632,6 +632,9 @@ class OrderDetailView(APIView):
             num = lambda v: float(v) if v is not None else None
             data['delivery_point'] = {'lat': num(order.delivery_latitude), 'lng': num(order.delivery_longitude)}
             data['shop_point'] = {'lat': num(order.vendor.latitude), 'lng': num(order.vendor.longitude)}
+            # Why is my order late? (25 Dec 2026)
+            from .late import delay, enabled_for as delay_on
+            data['delay'] = delay(order) if delay_on(user) else None
 
         if order.vendor.user_id == user.id:
             from billing.earnings import seller_earning_json, with_money
