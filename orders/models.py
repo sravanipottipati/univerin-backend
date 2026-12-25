@@ -86,6 +86,9 @@ class Order(models.Model):
     payment_mode          = models.CharField(max_length=10, choices=PAYMENT_CHOICES, default='cod')
     # Where the buyer ordered from (25 Dec 2026): the app or the website.
     channel               = models.CharField(max_length=10, choices=[('app', 'App'), ('web', 'Website')], default='app', db_index=True)
+    # Scheduled orders (25 Dec 2026): delivered at this time; null = as soon as possible.
+    scheduled_for         = models.DateTimeField(null=True, blank=True, db_index=True)
+    scheduled_reminded_at = models.DateTimeField(null=True, blank=True)
     client_request_id     = models.UUIDField(null=True, blank=True, db_index=True)
     client_request_hash   = models.CharField(max_length=64, null=True, blank=True)
     payment_status        = models.CharField(max_length=20, default='pending')

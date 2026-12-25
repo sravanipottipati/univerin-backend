@@ -357,6 +357,10 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
+# Scheduled orders (25 Dec 2026): pay now, delivered at a chosen time.
+SCHEDULED_ORDERS_ENABLED = os.environ.get('SCHEDULED_ORDERS_ENABLED', 'False') == 'True'
+SCHEDULED_ORDERS_TEST_PHONES = tuple(p.strip() for p in os.environ.get('SCHEDULED_ORDERS_TEST_PHONES', '').split(',') if p.strip())
+
 # "Your usual" suggestions (25 Dec 2026): the food a buyer usually orders at this time.
 USUAL_ENABLED = os.environ.get('USUAL_ENABLED', 'False') == 'True'
 USUAL_TEST_PHONES = tuple(p.strip() for p in os.environ.get('USUAL_TEST_PHONES', '').split(',') if p.strip())

@@ -39,6 +39,9 @@ class Command(BaseCommand):
                     last_cancel_check = time.monotonic()
                     try:
                         cancelled = cancel_unaccepted_orders()
+                        from orders.schedule import cancel_missed, remind_kitchens
+                        cancelled += cancel_missed()
+                        remind_kitchens()
                         if cancelled:
                             self.stdout.write(f"Cancelled {cancelled} unaccepted order(s).")
                     except Exception as exc:

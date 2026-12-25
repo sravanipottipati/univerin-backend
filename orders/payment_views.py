@@ -5,6 +5,7 @@ import hashlib
 import os
 from decimal import Decimal
 from django.db import transaction
+from django.utils.dateparse import parse_datetime
 from rest_framework.decorators import api_view, permission_classes
 from rest_framework.permissions import IsAuthenticated
 from rest_framework.response import Response
@@ -185,10 +186,21 @@ def create_razorpay_only(request):
             status=400,
         )
 
+    # Scheduled orders (25 Dec 2026): a chosen time inside shop hours; the shop may be closed right now.
+    scheduled_for = None
+    if data.get('scheduled_for'):
+        from orders import schedule
+        if not schedule.enabled_for(request.user):
+            return Response({'error': 'Scheduled orders are not open yet.'}, status=403)
+        try:
+            scheduled_for = schedule.check(vendor, data.get('scheduled_for'))
+        except ValueError as exc:
+            return Response({'error': str(exc), 'schedule_invalid': True}, status=400)
+
     # Shop timings and breaks (12 Dec 2026): no payment while it is closed.
     from vendors.hours import closed_message, status as shop_status
     shop_now = shop_status(vendor)
-    if not shop_now['open']:
+    if not shop_now['open'] and scheduled_for is None:
         return Response({'error': closed_message(shop_now), 'shop_closed': True, 'opens_at': shop_now['opens_at']}, status=400)
 
     address = data.get('delivery_address')
@@ -251,6 +263,7 @@ def create_razorpay_only(request):
         'billing': checkout.get('billing'),
         'billing_config_id': checkout.get('billing_config_id'),
         'channel': channel,
+        'scheduled_for': scheduled_for.isoformat() if scheduled_for else None,
     }
 
     snapshot = json.loads(json.dumps(snapshot, cls=DjangoJSONEncoder))
@@ -639,6 +652,7 @@ def _create_order_from_verified_checkout(
                 payment_mode='online',
                 payment_status='paid',
                 channel='web' if snapshot.get('channel') == 'web' else 'app',
+                scheduled_for=parse_datetime(snapshot['scheduled_for']) if snapshot.get('scheduled_for') else None,
                 razorpay_order_id=razorpay_order_id,
                 razorpay_payment_id=razorpay_payment_id,
                 status='placed',

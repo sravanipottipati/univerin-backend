@@ -27,7 +27,8 @@ def cancel_unaccepted_orders(now=None):
 
     now = now or timezone.now()
     cutoff = now - timedelta(minutes=minutes_allowed())
-    due = list(Order.objects.filter(status='placed', created_at__lte=cutoff).values_list('id', flat=True)[:50])
+    # Scheduled orders have their own deadline (orders/schedule.py).
+    due = list(Order.objects.filter(status='placed', created_at__lte=cutoff, scheduled_for__isnull=True).values_list('id', flat=True)[:50])
     done = 0
     for order_id in due:
         try:

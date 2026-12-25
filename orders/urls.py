@@ -3,6 +3,7 @@ from django.urls import path
 from . import multi_shop_payment as multi
 from .web_ordering import WebOrderingStatusView
 from .usual import UsualView
+from .schedule import ScheduleSlotsView
 from .again import OrderAgainAddView, OrderAgainLinesView, OrderAgainView
 from .views import RefundRequestView, AdminRefundView
 from .payment_views import payment_failed, create_razorpay_only, place_order_after_payment, razorpay_checkout_status, recover_razorpay_checkout
@@ -22,6 +23,7 @@ urlpatterns = [
     # ─── ORDERS ───────────────────────────────────────────────────────────────
     path('cod/checkout-status/', CodCheckoutStatusView.as_view(), name='cod-checkout-status'),
     path('place/',                               PlaceOrderView.as_view(),           name='place-order'),
+    path('schedule/<uuid:vendor_id>/', ScheduleSlotsView.as_view(), name='order-schedule-slots'),
     path('usual/', UsualView.as_view(), name='order-usual'),
     path('again/',                               OrderAgainView.as_view(),           name='order-again'),
     path('again/<uuid:order_id>/lines/', OrderAgainLinesView.as_view(), name='order-again-lines'),

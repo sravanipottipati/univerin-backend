@@ -28,6 +28,11 @@ def create_next_delivery_offer(order_id):
         if order.status not in ["accepted", "preparing"]:
             return None
 
+        # Scheduled orders: the rider search starts shortly before the time (25 Dec 2026).
+        from orders.schedule import too_early_to_dispatch
+        if too_early_to_dispatch(order):
+            return None
+
         # Do not offer an order already assigned to a DP.
         if order.delivery_partner_id is not None:
             return None
@@ -208,6 +213,21 @@ def expire_due_delivery_offers():
     return expired_count
 
 
+def _scheduled_due(max_age_minutes):
+    """Scheduled orders (25 Dec 2026), placed long ago, whose rider-search time has come."""
+    from orders.schedule import DISPATCH_BEFORE
+    now = timezone.now()
+    return list(
+        Order.objects.exclude(scheduled_for__isnull=True).filter(
+            status__in=["accepted", "preparing"],
+            dp_status="unassigned",
+            delivery_partner__isnull=True,
+            scheduled_for__lte=now + timedelta(minutes=DISPATCH_BEFORE),
+            scheduled_for__gte=now - timedelta(minutes=max_age_minutes),
+        ).order_by("scheduled_for").values_list("id", flat=True)
+    )
+
+
 def _orders_after_breakdown(cutoff):
     """Older orders that need a new partner because the first one's vehicle broke down."""
     return list(
@@ -242,6 +262,7 @@ def retry_recent_unassigned_orders(max_age_minutes=30):
     )
 
     order_ids += [i for i in _orders_after_breakdown(cutoff) if i not in order_ids]
+    order_ids += [i for i in _scheduled_due(max_age_minutes) if i not in order_ids]
 
     created_count = 0
 
