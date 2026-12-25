@@ -628,6 +628,10 @@ class OrderDetailView(APIView):
         if order.buyer_id == user.id:
             # Paid together with other shops: the app links to the whole payment. Never sent to a shop.
             data['multi_checkout'] = order.multi_checkout_id
+            # The website's tracking map (25 Dec 2026): the buyer's own pin and the shop.
+            num = lambda v: float(v) if v is not None else None
+            data['delivery_point'] = {'lat': num(order.delivery_latitude), 'lng': num(order.delivery_longitude)}
+            data['shop_point'] = {'lat': num(order.vendor.latitude), 'lng': num(order.vendor.longitude)}
 
         if order.vendor.user_id == user.id:
             from billing.earnings import seller_earning_json, with_money

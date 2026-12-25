@@ -69,3 +69,18 @@ class WebOrderingTests(TestCase):
         self.assertEqual(anon.get('/api/orders/web/status/').status_code, 200)
         with self.settings(WEB_ORDERING_ENABLED=True):
             self.assertTrue(APIClient().get('/api/orders/web/status/').data['ordering'])
+
+
+class WebTrackingPointsTests(TestCase):
+    def test_buyer_sees_points_shop_does_not(self):
+        buyer = User.objects.create(full_name='B', phone_number='9000000411', user_type='buyer')
+        seller = User.objects.create(full_name='S', phone_number='9000000412', user_type='vendor')
+        shop = Vendor.objects.create(user=seller, shop_name='P Shop', category='restaurant', phone_number='9000000412', address='x',
+                                     town='T', status='approved', latitude=D('17.385'), longitude=D('78.4867'))
+        o = Order.objects.create(buyer=buyer, vendor=shop, total_amount=D('100'), delivery_address='x',
+                                 delivery_latitude=D('17.395'), delivery_longitude=D('78.4867'))
+        c = APIClient(); c.force_authenticate(buyer)
+        d = c.get(f'/api/orders/{o.id}/').data
+        self.assertEqual((d['delivery_point']['lat'], d['shop_point']['lng']), (17.395, 78.4867))
+        c.force_authenticate(seller)
+        self.assertNotIn('delivery_point', c.get(f'/api/orders/{o.id}/').data)

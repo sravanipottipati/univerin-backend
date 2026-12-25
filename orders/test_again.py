@@ -119,3 +119,35 @@ class OrderAgainTests(TestCase):
         self.assertEqual(Cart.objects.get().price, D('150'))               # (100 + 20) + 25%
         tea.refresh_from_db()
         self.assertEqual(tea.customisations[0]['options'][0]['price'], '20')
+
+
+class OrderAgainLinesTests(TestCase):
+    """Website order again (25 Dec 2026): lines for the browser cart; the server cart is untouched."""
+    setUp, make_shop, dish, order = OrderAgainTests.setUp, OrderAgainTests.make_shop, OrderAgainTests.dish, OrderAgainTests.order
+    def lines(self, o):
+        return self.c.get(f'/api/orders/again/{o.id}/lines/')
+
+    def test_lines_for_the_browser_cart(self):
+        sugar = [{'name': 'Sugar', 'type': 'single', 'required': True, 'options': [{'name': 'Less', 'price': '5'}]}]
+        tea = self.dish('Tea', 10, customisations=sugar)
+        small = ProductVariant.objects.create(product=self.dosa, name='Small', price=D('30'), stock_quantity=9)
+        o = self.order((self.idli, 2), (tea, 1, {'customisation': [{'group': 'Sugar', 'value': 'Less', 'choices': ['Less'], 'price': '5'}]}),
+                       (self.dosa, 1, {'variant': small}))
+        r = self.lines(o)
+        self.assertEqual(r.status_code, 200, r.data)
+        got = {l['name']: l for l in r.data['lines']}
+        self.assertEqual((got['Idli']['quantity'], got['Idli']['unit']), (2, '40.00'))
+        self.assertEqual((got['Tea']['unit'], got['Tea']['selection']), ('15.00', [{'group': 'Sugar', 'choices': ['Less']}]))
+        self.assertEqual((got['Dosa']['variant_id'], got['Dosa']['variant_name']), (str(small.id), 'Small'))
+        self.assertEqual(r.data['shop']['id'], str(self.shop.id))
+        self.assertFalse(Cart.objects.exists())
+
+    def test_lines_closed_gone_and_strangers(self):
+        o = self.order((self.idli, 1))
+        Vendor.objects.filter(pk=self.shop.pk).update(is_open=False)
+        self.assertEqual(self.lines(o).data['reason'], 'closed')
+        Vendor.objects.filter(pk=self.shop.pk).update(is_open=True)
+        Product.objects.filter(pk=self.idli.pk).update(is_available=False)
+        self.assertEqual(self.lines(o).status_code, 400)
+        stranger = APIClient(); stranger.force_authenticate(self.shop.user)
+        self.assertEqual(stranger.get(f'/api/orders/again/{o.id}/lines/').status_code, 404)

@@ -115,3 +115,44 @@ class OrderAgainAddView(APIView):
         if not added:
             return Response({'error': 'These items are not available now.', 'reason': 'gone', 'left_out': left_out}, status=400)
         return Response({'added': added, 'left_out': left_out, 'vendor_id': str(order.vendor_id)})
+
+
+class OrderAgainLinesView(APIView):
+    """GET (website, 25 Dec 2026): the same checked lines as OrderAgainAddView, for the browser's own cart.
+    The server cart is not touched. Prices are today's, as this buyer sees them; payment prices them again."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request, order_id):
+        from billing.choice import Pricer
+        from vendors.hours import closed_message
+        order = orders_of(request.user).filter(id=order_id).first()
+        if order is None:
+            return Response({'error': 'This order cannot be repeated now.', 'reason': 'gone'}, status=404)
+        now = shop_status(order.vendor)
+        if not now['open']:
+            return Response({'error': closed_message(now), 'reason': 'closed'}, status=400)
+        pricer, lines, left_out = Pricer(request.user), {}, []
+        for i in order.items.all():
+            line = ready_line(i, order.vendor)
+            if line is None:
+                left_out.append(item_name(i))
+                continue
+            price, chosen, key = line
+            k = (i.product_id, i.variant_id, key)
+            if k in lines:
+                lines[k]['quantity'] += i.quantity
+                continue
+            p = i.product
+            lines[k] = {
+                'product_id': str(p.id), 'variant_id': str(i.variant_id) if i.variant_id else None, 'quantity': i.quantity,
+                'name': p.name, 'variant_name': i.variant.name if i.variant else '',
+                'selection': selection_from_lines(chosen), 'labels': [f"{c['group']}: {', '.join(c['choices'])}" for c in chosen if c.get('choices')],
+                'unit': str(pricer.price(order.vendor, str(price))),
+                'gst_percentage': str(p.gst_percentage or 0), 'gst_pricing_mode': p.gst_pricing_mode or 'exclusive',
+            }
+        if not lines:
+            return Response({'error': 'These items are not available now.', 'reason': 'gone', 'left_out': left_out}, status=400)
+        v = order.vendor
+        return Response({'shop': {'id': str(v.id), 'name': v.shop_name, 'lat': float(v.latitude) if v.latitude else None,
+                                  'lng': float(v.longitude) if v.longitude else None, 'gstin': 'yes' if (v.gstin or '').strip() else ''},
+                         'lines': list(lines.values()), 'left_out': left_out})
