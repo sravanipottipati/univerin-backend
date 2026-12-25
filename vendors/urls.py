@@ -1,3 +1,4 @@
+from .public_towns import PublicTownsView
 from django.urls import path
 from .views import (VendorRegisterView, NearbyShopsView, PopularProductsView,
                     ShopDetailView, AddProductView,
@@ -10,6 +11,7 @@ from .category_views import AdminFoodCategoryView, AdminFoodSubcategoryView, Foo
 urlpatterns = [
     # ─── VENDOR ───────────────────────────────────────────────────────────────
     path('register/',                                VendorRegisterView.as_view(),  name='vendor-register'),
+    path('towns/', PublicTownsView.as_view(), name='public-towns'),
     path('nearby/',                                  NearbyShopsView.as_view(),     name='nearby-shops'),
     path('myshop/',                                  MyShopView.as_view(),          name='my-shop'),
     path('toggle/',                                  ToggleShopView.as_view(),      name='toggle-shop'),
