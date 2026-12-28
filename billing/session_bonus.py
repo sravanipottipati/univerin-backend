@@ -63,7 +63,8 @@ def month_of(day):
 def committed(town, day):
     """Approved rewards of this town in the month of `day`."""
     a, b = month_of(day)
-    return PartnerReward.objects.filter(town__iexact=town, day__gte=a, day__lt=b, status='approved').aggregate(s=Sum('amount'))['s'] or D0
+    # Only daily bonuses use the town's bonus budget (rider referrals have their own rule, 28 Dec 2026).
+    return PartnerReward.objects.filter(town__iexact=town, day__gte=a, day__lt=b, status='approved', kind='session').aggregate(s=Sum('amount'))['s'] or D0
 
 
 def close_day(town_bonus, day):

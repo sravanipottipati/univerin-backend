@@ -147,3 +147,24 @@ class PartnerSOS(models.Model):
 
     class Meta:
         ordering = ['-created_at']
+
+
+class RiderReferralCode(models.Model):
+    """A rider's own code to bring other riders (founder, 28 Dec 2026)."""
+    user = models.OneToOneField(User, on_delete=models.CASCADE, related_name='rider_referral_code')
+    code = models.CharField(max_length=10, unique=True)
+    created_at = models.DateTimeField(auto_now_add=True)
+
+
+class RiderReferral(models.Model):
+    """One rider brought by another (founder's Rewards Guide, 28 Dec 2026): Rs 200 when the new rider completes
+    20 valid deliveries, another Rs 300 at 50; at most Rs 500 per rider. `plan` is the rule saved at the time the
+    code was used, so a later change does not alter it; `paid_steps` says how many steps are already paid."""
+    STATUSES = (('waiting', 'Waiting'), ('done', 'All rewards paid'), ('void', 'Not counted'))
+    referrer = models.ForeignKey(User, on_delete=models.PROTECT, related_name='riders_referred')
+    referred = models.OneToOneField(User, on_delete=models.PROTECT, related_name='rider_referred_by')
+    status = models.CharField(max_length=10, choices=STATUSES, default='waiting')
+    plan = models.JSONField(default=list)            # [{"at": 20, "amount": "200"}, {"at": 50, "amount": "300"}]
+    paid_steps = models.PositiveSmallIntegerField(default=0)
+    note = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)

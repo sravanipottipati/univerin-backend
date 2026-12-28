@@ -357,6 +357,10 @@ MULTI_SHOP_TEST_PHONES = tuple(p.strip() for p in os.environ.get('MULTI_SHOP_TES
 # The most shops in one payment.
 MULTI_SHOP_MAX_SHOPS = int(os.environ.get('MULTI_SHOP_MAX_SHOPS', '3'))
 
+# Rider referral (28 Dec 2026): a rider who brings a new rider earns a reward after the new rider's deliveries.
+RIDER_REFERRAL_ENABLED = os.environ.get('RIDER_REFERRAL_ENABLED', 'False') == 'True'
+RIDER_REFERRAL_TEST_PHONES = tuple(p.strip() for p in os.environ.get('RIDER_REFERRAL_TEST_PHONES', '').split(',') if p.strip())
+
 # Share live tracking with family (25 Dec 2026): a WhatsApp link to univerin.in/t/<token>.
 SHARE_TRACKING_ENABLED = os.environ.get('SHARE_TRACKING_ENABLED', 'False') == 'True'
 SHARE_TRACKING_TEST_PHONES = tuple(p.strip() for p in os.environ.get('SHARE_TRACKING_TEST_PHONES', '').split(',') if p.strip())

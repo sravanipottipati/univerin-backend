@@ -1,3 +1,4 @@
+from delivery_partner import referral
 from django.urls import path
 from . import assistant, views
 from orders import dp_views as order_dp_views, partner_help
@@ -7,6 +8,8 @@ from orders.transfer import OrderTransferView, TakeOverView
 from deposits import views as deposit_views
 
 urlpatterns = [
+    path('dp/referral/', referral.ReferralView.as_view()),
+    path('dp/referral/apply/', referral.ApplyReferralView.as_view()),
     path('dp/deposit/', deposit_views.DepositView.as_view()),
     path('dp/deposit/pay/', deposit_views.DepositPayView.as_view()),
     path('dp/deposit/verify/', deposit_views.DepositVerifyView.as_view()),

@@ -491,6 +491,8 @@ class DPVerifyDeliveryOTPView(APIView):
 
             # Partner pay with peak / rain incentives (Phase 6, founder 11 Dec 2026).
             transaction.on_commit(lambda oid=order.id: _record_earning(oid))
+            # Rider referral (28 Dec 2026): the rider who brought this partner may now earn their reward.
+            transaction.on_commit(lambda u=request.user: _referral_check(u))
             transaction.on_commit(
                 lambda: create_notification(
                     user=order.buyer,
@@ -635,3 +637,11 @@ def _record_earning(order_id):
     except Exception:  # never block the delivery confirmation
         import logging
         logging.getLogger(__name__).exception('Could not record partner earning for %s', order_id)
+
+
+def _referral_check(user):
+    try:
+        from delivery_partner.referral import check_reward
+        check_reward(user)
+    except Exception:
+        pass       # a referral problem must never stop a delivery

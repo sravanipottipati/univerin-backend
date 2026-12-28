@@ -293,7 +293,7 @@ class TownBonus(models.Model):
 class PartnerReward(models.Model):
     """One reward of a delivery partner, apart from the pay of each order. `event_id` stops
     the same reward being given twice. Paid through the partner settlements."""
-    KINDS = (('session', 'Daily bonus'),)
+    KINDS = (('session', 'Daily bonus'), ('referral', 'Rider referral'))
     STATUSES = (('approved', 'Approved'), ('held', 'Waiting for a check'), ('rejected', 'Rejected'))
     REASONS = (('', ''), ('budget', 'The town budget for this month is used'),
                ('same_customer', 'Many orders from one customer'), ('decided', 'Decided by an admin'))
