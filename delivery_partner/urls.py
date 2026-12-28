@@ -9,6 +9,7 @@ from deposits import views as deposit_views
 
 urlpatterns = [
     path('dp/referral/', referral.ReferralView.as_view()),
+    path('dp/month/', referral.MonthStatusView.as_view()),
     path('dp/referral/apply/', referral.ApplyReferralView.as_view()),
     path('dp/deposit/', deposit_views.DepositView.as_view()),
     path('dp/deposit/pay/', deposit_views.DepositPayView.as_view()),

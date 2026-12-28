@@ -191,3 +191,14 @@ class ApplyReferralView(APIView):
         except ValueError as exc:
             return Response({'error': str(exc)}, status=400)
         return Response({'ok': True, 'referrer': _mask(ref.referrer.full_name), 'plan': ref.plan})
+
+
+class MonthStatusView(APIView):
+    """GET /api/dp/month/ -> this month's Silver / Gold progress (Rewards Guide, 28 Dec 2026)."""
+    permission_classes = [IsAuthenticated]
+
+    def get(self, request):
+        if request.user.user_type != 'delivery_partner':
+            return Response({'enabled': False})
+        from billing.monthly import month_progress
+        return Response(month_progress(request.user))

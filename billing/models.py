@@ -131,8 +131,8 @@ class IncentiveRule(models.Model):
     For each kind, a town's own rule wins over an all-towns rule, and the
     highest amount wins; different kinds add up (peak + rain).
     """
-    KIND_PEAK, KIND_RAIN, KIND_OTHER = 'peak', 'rain', 'other'
-    KINDS = ((KIND_PEAK, 'Peak hours'), (KIND_RAIN, 'Rain'), (KIND_OTHER, 'Other bonus'))
+    KIND_PEAK, KIND_RAIN, KIND_OTHER, KIND_FESTIVAL = 'peak', 'rain', 'other', 'festival'
+    KINDS = ((KIND_PEAK, 'Peak hours'), (KIND_RAIN, 'Rain'), (KIND_OTHER, 'Other bonus'), (KIND_FESTIVAL, 'Festival'))
 
     kind = models.CharField(max_length=10, choices=KINDS)
     name = models.CharField(max_length=80)
@@ -144,6 +144,9 @@ class IncentiveRule(models.Model):
     starts_at = models.DateTimeField(null=True, blank=True)
     ends_at = models.DateTimeField(null=True, blank=True)
     is_active = models.BooleanField(default=True)
+    # Festival campaigns (Rewards Guide, 28 Dec 2026): extra per delivery, plus a day milestone
+    # [{"min": 8, "amount": "100"}, {"min": 12, "amount": "200"}]; only the highest is paid.
+    milestones = models.JSONField(default=list, blank=True)
     created_by = models.CharField(max_length=120, blank=True, default='')
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -293,10 +296,12 @@ class TownBonus(models.Model):
 class PartnerReward(models.Model):
     """One reward of a delivery partner, apart from the pay of each order. `event_id` stops
     the same reward being given twice. Paid through the partner settlements."""
-    KINDS = (('session', 'Daily bonus'), ('referral', 'Rider referral'))
+    KINDS = (('session', 'Daily bonus'), ('referral', 'Rider referral'), ('monthly', 'Monthly status'),
+             ('champion', 'Gold Champion of the Month'), ('festival', 'Festival milestone'))
     STATUSES = (('approved', 'Approved'), ('held', 'Waiting for a check'), ('rejected', 'Rejected'))
     REASONS = (('', ''), ('budget', 'The town budget for this month is used'),
-               ('same_customer', 'Many orders from one customer'), ('decided', 'Decided by an admin'))
+               ('same_customer', 'Many orders from one customer'), ('decided', 'Decided by an admin'),
+               ('quality', 'Low customer ratings this month'))
     event_id = models.CharField(max_length=200, unique=True)
     partner = models.ForeignKey('users.User', on_delete=models.PROTECT, related_name='partner_rewards')
     kind = models.CharField(max_length=12, choices=KINDS, default='session')

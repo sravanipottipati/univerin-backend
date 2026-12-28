@@ -80,6 +80,8 @@ class Command(BaseCommand):
                     try:
                         from billing.session_bonus import run_daily as close_bonus_day
                         rewards = close_bonus_day()
+                        from billing.monthly import run_daily as close_month_rewards
+                        rewards = list(rewards or []) + close_month_rewards()   # monthly status, champion, festival
                         if rewards:
                             self.stdout.write(f"Daily bonus: {len(rewards)} reward(s) made.")
                     except Exception as exc:

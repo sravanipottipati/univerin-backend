@@ -40,7 +40,7 @@ def rule_json(r, me):
             'start_time': r.start_time and r.start_time.strftime('%H:%M'),
             'end_time': r.end_time and r.end_time.strftime('%H:%M'),
             'starts_at': r.starts_at and r.starts_at.isoformat(), 'ends_at': r.ends_at and r.ends_at.isoformat(),
-            'is_active': r.is_active, 'live_now': live, 'ended': bool(r.ends_at and r.ends_at <= now),
+            'milestones': r.milestones or [], 'is_active': r.is_active, 'live_now': live, 'ended': bool(r.ends_at and r.ends_at <= now),
             'created_by': r.created_by, 'created_at': r.created_at.isoformat(), 'can_edit': can_edit(me, r.town)}
 
 
@@ -61,7 +61,7 @@ class IncentivesView(AdminView):
         d = request.data
         kind = d.get('kind')
         if kind not in dict(IncentiveRule.KINDS):
-            return Response({'error': 'Choose peak, rain or other.'}, status=400)
+            return Response({'error': 'Choose peak, rain, festival or other.'}, status=400)
         town = (d.get('town') or '').strip()
         if town:
             t = Town.objects.filter(name__iexact=town).first()
@@ -98,6 +98,22 @@ class IncentivesView(AdminView):
                 return Response({'error': 'Hours must be between 1 and 24.'}, status=400)
             rule.starts_at = timezone.now()
             rule.ends_at = rule.starts_at + timedelta(hours=hours)
+        if kind == 'festival':
+            # Festival campaign (Rewards Guide, 28 Dec 2026): dates, extra per delivery, optional day milestones.
+            from django.utils.dateparse import parse_datetime
+            a, b = parse_datetime(str(d.get('starts_at') or '')), parse_datetime(str(d.get('ends_at') or ''))
+            if not a or not b or b <= a or (b - a) > timedelta(days=31):
+                return Response({'error': 'Give the festival start and end (up to 31 days).'}, status=400)
+            rule.starts_at = a if timezone.is_aware(a) else timezone.make_aware(a)
+            rule.ends_at = b if timezone.is_aware(b) else timezone.make_aware(b)
+            try:
+                steps = sorted(({'min': int(x['min']), 'amount': str(Decimal(str(x['amount'])).quantize(Decimal('1')))}
+                                for x in d.get('milestones') or []), key=lambda x: x['min'])
+            except (KeyError, TypeError, ValueError, InvalidOperation):
+                return Response({'error': 'Each milestone needs deliveries and an amount.'}, status=400)
+            if len(steps) > 3 or any(x['min'] < 1 or Decimal(x['amount']) <= 0 or Decimal(x['amount']) > 1000 for x in steps):
+                return Response({'error': 'Use up to 3 milestones, each ₹1 to ₹1,000.'}, status=400)
+            rule.milestones = steps
         rule.save()
         audit(request, 'incentive_created', entity='incentive', entity_id=rule.id,
               after={'kind': kind, 'name': rule.name, 'town': town or 'all towns', 'amount': str(amount),
