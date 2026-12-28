@@ -435,12 +435,14 @@ class SearchView(APIView):
         else:
             shops = shops.order_by('-rating')
 
+        shops = list(shops)
+        prefetch_related_objects(shops, 'products__variants')     # launch speed fix: 2 lookups, not 1 per shop
         shop_data = VendorSerializer(
             shops, many=True, context={'request': request}
         ).data
 
         # ── Products ───────────────────────────────────────────────────────────
-        products = Product.objects.filter(is_available=True, vendor__is_visible=True, vendor__status='approved')
+        products = Product.objects.filter(is_available=True, vendor__is_visible=True, vendor__status='approved').select_related('vendor')
         if nearby_ids is not None:
             products = products.filter(vendor__id__in=nearby_ids)
         elif town:
