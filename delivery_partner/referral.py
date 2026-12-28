@@ -143,7 +143,7 @@ def check_reward(referred_user):
     if paid:
         try:
             from orders.views import create_notification
-            create_notification(user=ref.referrer, notif_type='earning', title='Referral reward',
+            create_notification(user=ref.referrer, notif_type='settlement', title='Referral reward',
                                 message=f'{_mask(referred_user.full_name)} finished {done} deliveries. You earned ₹{paid:.0f}, '
                                         f'paid with your next payment.')
         except Exception:

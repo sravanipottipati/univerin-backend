@@ -85,3 +85,18 @@ class MonthlyTests(TestCase):
         self.deliver(r, 50, datetime(2026, 11, 20, 12, 0, tzinfo=IST))
         run_daily(now=datetime(2026, 12, 1, 1, 0, tzinfo=IST))
         self.assertFalse(PartnerReward.objects.filter(kind='monthly').exists())
+
+
+class TellSellersTests(TestCase):
+    def test_once_per_seller(self):
+        from io import StringIO
+        from django.core.management import call_command
+        from orders.models import Notification
+        u = User.objects.create(full_name='S', phone_number='9000002901', user_type='vendor')
+        Vendor.objects.create(user=u, shop_name='T', category='restaurant', phone_number='9', address='x', town='T', status='approved')
+        out = StringIO(); call_command('tell_sellers_new_billing', stdout=out)
+        self.assertIn('1 seller(s) would get', out.getvalue())
+        self.assertFalse(Notification.objects.exists())
+        call_command('tell_sellers_new_billing', '--send', stdout=StringIO())
+        call_command('tell_sellers_new_billing', '--send', stdout=StringIO())
+        self.assertEqual(Notification.objects.filter(user=u, type='agreement').count(), 1)
