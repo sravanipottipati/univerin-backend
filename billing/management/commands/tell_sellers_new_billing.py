@@ -14,6 +14,25 @@ MESSAGE = ('From today every bill is worked out by UNIVERIN, with GST added for 
            'ప్రతి ఆర్డర్‌కు మీకు వచ్చేది Profile → My agreement లో చూడండి.')
 
 
+def send_once(now=None):
+    """Worker (launch, 28 Dec 2026): when the new billing is on, tell each approved seller once,
+    only between 9 AM and 8 PM India time. Returns how many were sent."""
+    from django.conf import settings
+    from django.utils import timezone
+    from orders.models import Notification
+    from orders.views import create_notification
+    from vendors.models import Vendor
+    if not getattr(settings, 'BILLING_V2_ENABLED', False):
+        return 0
+    if not 9 <= timezone.localtime(now or timezone.now()).hour < 20:
+        return 0
+    already = set(Notification.objects.filter(title=TITLE).values_list('user_id', flat=True))
+    todo = [v for v in Vendor.objects.filter(status='approved').select_related('user') if v.user_id and v.user_id not in already]
+    for v in todo:
+        create_notification(user=v.user, notif_type='agreement', title=TITLE, message=MESSAGE)
+    return len(todo)
+
+
 class Command(BaseCommand):
     help = 'Tell every approved seller that the new billing has started (once each).'
 

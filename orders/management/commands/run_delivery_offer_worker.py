@@ -80,6 +80,8 @@ class Command(BaseCommand):
                     try:
                         from billing.session_bonus import run_daily as close_bonus_day
                         rewards = close_bonus_day()
+                        from billing.management.commands.tell_sellers_new_billing import send_once as tell_sellers
+                        tell_sellers()                                   # new billing message, once per seller, daytime
                         from billing.monthly import run_daily as close_month_rewards
                         rewards = list(rewards or []) + close_month_rewards()   # monthly status, champion, festival
                         if rewards:

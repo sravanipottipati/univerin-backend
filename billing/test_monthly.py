@@ -100,3 +100,20 @@ class TellSellersTests(TestCase):
         call_command('tell_sellers_new_billing', '--send', stdout=StringIO())
         call_command('tell_sellers_new_billing', '--send', stdout=StringIO())
         self.assertEqual(Notification.objects.filter(user=u, type='agreement').count(), 1)
+
+
+    def test_worker_sends_once_in_the_daytime_when_billing_is_on(self):
+        from datetime import datetime
+        from zoneinfo import ZoneInfo
+        from orders.models import Notification
+        from billing.management.commands.tell_sellers_new_billing import send_once
+        u = User.objects.create(full_name='S', phone_number='9000002902', user_type='vendor')
+        Vendor.objects.create(user=u, shop_name='T2', category='restaurant', phone_number='9', address='x', town='T', status='approved')
+        night, day = datetime(2026, 12, 29, 4, 0, tzinfo=ZoneInfo('Asia/Kolkata')), datetime(2026, 12, 29, 10, 0, tzinfo=ZoneInfo('Asia/Kolkata'))
+        with self.settings(BILLING_V2_ENABLED=False):
+            self.assertEqual(send_once(day), 0)
+        with self.settings(BILLING_V2_ENABLED=True):
+            self.assertEqual(send_once(night), 0)
+            self.assertEqual(send_once(day), 1)
+            self.assertEqual(send_once(day), 0)
+        self.assertEqual(Notification.objects.filter(user=u).count(), 1)
