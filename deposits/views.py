@@ -52,7 +52,34 @@ def deposit_json(user):
     return {'required': True, 'status': st, 'required_amount': str(acc.required_amount), 'balance': str(acc.balance),
             'due': str(amount_due(acc)), 'can_take_orders': can_take_orders(user), 'text': TEXT,
             'waived': st == DepositAccount.WAIVED,
+            # Founder's code (28 Dec 2026): free until `plan.free_until`, then parts.
+            'plan': plan_json(acc),
             'history': [line_json(l) for l in acc.lines.order_by('-id')[:50]]}
+
+
+def plan_json(acc):
+    if not acc.plan_parts or not acc.plan_starts_at:
+        return None
+    from .rules import part_amount, plan_next
+    nxt = plan_next(acc)
+    return {'code': acc.coupon.code if acc.coupon_id else '', 'free_until': acc.plan_starts_at.isoformat(),
+            'free_now': timezone.now() < acc.plan_starts_at, 'parts': acc.plan_parts, 'every_days': acc.plan_every_days,
+            'part': str(part_amount(acc)), 'next_at': nxt and nxt[0].isoformat(), 'next_amount': nxt and str(nxt[1])}
+
+
+class DepositCodeView(APIView):
+    """POST /api/dp/deposit/code/ {"code": "..."}: the founder's code for a free month, then parts."""
+    permission_classes = [IsAuthenticated]
+
+    def post(self, request):
+        if not is_rider(request):
+            return Response({'error': 'Not a delivery partner account'}, status=403)
+        from .rules import apply_coupon
+        try:
+            apply_coupon(request.user, request.data.get('code'))
+        except ValueError as exc:
+            return Response({'error': str(exc)}, status=400)
+        return Response(deposit_json(request.user))
 
 
 def is_rider(request):

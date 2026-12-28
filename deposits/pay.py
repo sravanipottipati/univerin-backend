@@ -31,7 +31,8 @@ def start(user):
         due = amount_due(acc)
         if due <= 0:
             raise PayProblem('Your security deposit is already paid.', 409)
-        purpose = DepositPayment.TOP_UP if acc.collected > 0 else DepositPayment.INITIAL
+        # Parts of the founder's-code plan are still the deposit itself, not a top-up after a loss.
+        purpose = DepositPayment.TOP_UP if acc.collected > 0 and not (acc.plan_parts and acc.adjusted == 0) else DepositPayment.INITIAL
         open_one = acc.payments.filter(status=DepositPayment.CREATED, amount=due, purpose=purpose,
                                        created_at__gte=timezone.now() - timezone.timedelta(minutes=REUSE_MINUTES)).first()
         if open_one:

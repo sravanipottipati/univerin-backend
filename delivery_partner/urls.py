@@ -13,6 +13,7 @@ urlpatterns = [
     path('dp/referral/apply/', referral.ApplyReferralView.as_view()),
     path('dp/deposit/', deposit_views.DepositView.as_view()),
     path('dp/deposit/pay/', deposit_views.DepositPayView.as_view()),
+    path('dp/deposit/code/', deposit_views.DepositCodeView.as_view()),
     path('dp/deposit/verify/', deposit_views.DepositVerifyView.as_view()),
     path('dp/deposit/receipt/<str:reference>/', deposit_views.DepositReceiptView.as_view()),
     path('payments/razorpay/webhook/', deposit_views.RazorpayWebhookView.as_view()),

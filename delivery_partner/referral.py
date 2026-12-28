@@ -184,6 +184,15 @@ class ApplyReferralView(APIView):
     permission_classes = [IsAuthenticated]
 
     def post(self, request):
+        from deposits.rules import apply_coupon, find_coupon
+        if find_coupon(request.data.get('code')):
+            # The founder's deposit code typed in the same box (28 Dec 2026): free month, then parts.
+            try:
+                acc = apply_coupon(request.user, request.data.get('code'))
+            except ValueError as exc:
+                return Response({'error': str(exc)}, status=400)
+            return Response({'ok': True, 'referrer': 'UNIVERIN', 'deposit_plan': True,
+                             'message': f'No deposit until {timezone.localtime(acc.plan_starts_at):%d %b}. Then {acc.plan_parts} parts.'})
         if not enabled_for(request.user):
             return Response({'error': 'Rider referral is not open yet.'}, status=403)
         try:

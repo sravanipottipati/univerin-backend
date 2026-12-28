@@ -79,7 +79,10 @@ def create_next_delivery_offer(order_id):
         on_route = [c for c in busy if c[1]["kind"] == "same_route"]
         others = [c for c in busy if c[1]["kind"] != "same_route"]
         free = [(dp, None) for dp, _ in new_candidates]
-        if settings.MULTI_DELIVERY_SAME_ROUTE_FIRST:
+        # Founder, 28 Dec 2026: orders under Rs 350 go as batch orders, so a partner already on the same route
+        # is asked first; bigger orders keep the usual order (free partners first, unless switched).
+        small = order.subtotal is not None and order.subtotal < settings.MULTI_DELIVERY_SMALL_ORDER_BELOW
+        if settings.MULTI_DELIVERY_SAME_ROUTE_FIRST or small:
             asked = on_route + free
         else:
             asked = free + on_route

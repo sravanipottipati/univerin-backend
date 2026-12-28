@@ -53,6 +53,8 @@ urlpatterns = [
     path('rider-referrals/plan/', referral_admin.RiderReferralPlanView.as_view()),
     path('deposits/', deposits_admin.DepositsView.as_view()),
     path('deposits/amount/', deposits_admin.DepositAmountView.as_view()),
+    path('deposits/codes/', deposits_admin.DepositCouponsView.as_view()),
+    path('deposits/codes/<int:coupon_id>/stop/', deposits_admin.DepositCouponStopView.as_view()),
     path('app-errors/', app_errors.AppErrorsView.as_view()),
     path('app-errors/<int:group_id>/', app_errors.AppErrorDetailView.as_view()),
     path('partner-cash/', partner_cash.PartnerCashView.as_view()),

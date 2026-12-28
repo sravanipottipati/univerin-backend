@@ -110,8 +110,17 @@ class BatchingTests(TestCase):
         self.assertTrue(free)
 
     @ON
+    def test_small_order_goes_to_the_partner_on_the_same_route_first(self):
+        """Founder, 28 Dec 2026: orders under Rs 350 are batch orders."""
+        self.order(self.a, 3, rider=self.rider)
+        self.partner(0.3)                                            # a free partner nearer to the shop
+        offer = self.offer(self.order(self.b, 3.2, ready=2, subtotal=D('300')))
+        self.assertEqual((offer.delivery_partner_id, offer.kind), (self.rider.user_id, 'same_route'))
+
+    @ON
+    @override_settings(MULTI_DELIVERY_SMALL_ORDER_BELOW=D('0'))
     def test_free_partner_first_then_the_one_on_the_way(self):
-        """Sir's rule, 18 Dec 2026, and the default."""
+        """Sir's rule, 18 Dec 2026, for orders that are not small batch orders."""
         self.order(self.a, 3, rider=self.rider)
         free, new = self.partner(0.3), self.order(self.b, 3.2)
         first = self.offer(new)
@@ -122,6 +131,7 @@ class BatchingTests(TestCase):
         self.assertEqual((second.delivery_partner_id, second.kind), (self.rider.user_id, 'same_route'))
 
     @ON
+    @override_settings(MULTI_DELIVERY_SMALL_ORDER_BELOW=D('0'))
     def test_the_one_on_the_way_is_asked_when_the_free_partner_is_silent(self):
         self.order(self.a, 3, rider=self.rider)
         free, new = self.partner(0.3), self.order(self.b, 3.2)

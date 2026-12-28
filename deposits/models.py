@@ -20,8 +20,10 @@ def money_field(**kw):
 
 class DepositAccount(models.Model):
     NOT_PAID, PAID, WAIVED, TOP_UP, CLOSED = 'not_paid', 'paid', 'waived', 'top_up', 'closed'
+    PLAN, PLAN_DUE = 'plan', 'plan_due'      # founder's code (28 Dec 2026): free month, then paid in parts
     STATUSES = ((NOT_PAID, 'Not paid'), (PAID, 'Paid'), (WAIVED, 'Waived by coupon'),
-                (TOP_UP, 'Top-up needed'), (CLOSED, 'Closed and refunded'))
+                (TOP_UP, 'Top-up needed'), (CLOSED, 'Closed and refunded'),
+                (PLAN, 'Paying in parts'), (PLAN_DUE, 'A part is due'))
 
     partner = models.OneToOneField(settings.AUTH_USER_MODEL, on_delete=models.PROTECT, related_name='deposit')
     town = models.CharField(max_length=100, blank=True, default='')
@@ -32,6 +34,12 @@ class DepositAccount(models.Model):
     replenished = money_field()              # top-ups after a loss (Phase 3)
     refunded = money_field()                 # paid back after closing (Phase 4)
     balance = money_field()                  # refundable cash UNIVERIN holds for this partner
+    # Founder's code (28 Dec 2026): no deposit until plan_starts_at, then `plan_parts` equal parts, one every
+    # `plan_every_days`. The rider keeps taking orders while the parts that are due are paid.
+    coupon = models.ForeignKey('DepositCoupon', null=True, blank=True, on_delete=models.PROTECT, related_name='accounts')
+    plan_starts_at = models.DateTimeField(null=True, blank=True)
+    plan_parts = models.PositiveSmallIntegerField(default=0)
+    plan_every_days = models.PositiveSmallIntegerField(default=7)
     status = models.CharField(max_length=10, choices=STATUSES, default=NOT_PAID, db_index=True)
     created_at = models.DateTimeField(auto_now_add=True)
     updated_at = models.DateTimeField(auto_now=True)
@@ -92,3 +100,25 @@ class DepositPayment(models.Model):
     @property
     def amount_paise(self):
         return int((self.amount * 100).to_integral_value())
+
+
+class DepositCoupon(models.Model):
+    """A code the Super Admin gives riders (founder, 28 Dec 2026): used inside its window, the rider takes orders
+    for `free_days` without a deposit, then pays it in `parts` equal parts, one every `every_days`."""
+    code = models.CharField(max_length=20, unique=True)
+    name = models.CharField(max_length=80, blank=True, default='')
+    starts_at = models.DateTimeField()
+    ends_at = models.DateTimeField()
+    free_days = models.PositiveSmallIntegerField(default=30)
+    parts = models.PositiveSmallIntegerField(default=5)
+    every_days = models.PositiveSmallIntegerField(default=7)
+    max_uses = models.PositiveIntegerField(null=True, blank=True)
+    is_active = models.BooleanField(default=True)
+    created_by = models.CharField(max_length=120, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-created_at']
+
+    def __str__(self):
+        return self.code

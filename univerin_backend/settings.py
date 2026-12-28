@@ -106,8 +106,11 @@ WSGI_APPLICATION = 'univerin_backend.wsgi.application'
 
 import dj_database_url
 DATABASES = {
+    # Launch (28 Dec 2026): keep database connections for 60 s instead of one per request, and check them first.
     'default': dj_database_url.config(
-        default=os.environ["DATABASE_URL"]
+        default=os.environ["DATABASE_URL"],
+        conn_max_age=int(os.environ.get("DB_CONN_MAX_AGE", "60")),
+        conn_health_checks=True,
     )
 }
 
@@ -416,3 +419,6 @@ MULTI_DELIVERY_MAX_EXTRA_KM = float(os.environ.get('MULTI_DELIVERY_MAX_EXTRA_KM'
 MULTI_DELIVERY_ANY_ROUTE_AFTER_MIN = int(os.environ.get('MULTI_DELIVERY_ANY_ROUTE_AFTER_MIN', '3'))  # nobody took it
 # False: free partners are asked first, then the partner already going that way (sir, 18 Dec 2026).
 MULTI_DELIVERY_SAME_ROUTE_FIRST = os.environ.get('MULTI_DELIVERY_SAME_ROUTE_FIRST', 'False') == 'True'
+# Founder, 28 Dec 2026: orders with food below this go to a partner on the same route first (batch orders). 0 = never.
+from decimal import Decimal as _D
+MULTI_DELIVERY_SMALL_ORDER_BELOW = _D(os.environ.get('MULTI_DELIVERY_SMALL_ORDER_BELOW', '350'))
