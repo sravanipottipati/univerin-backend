@@ -185,7 +185,9 @@ def price_text(item):
 class RestaurantMenuView(AdminView):
     permission_classes = [AdminPermission.require('catalog.manage')]
 
-    def get(self, request, vendor_id):
+    def get(self, request, vendor_id, item_id=None):
+        if item_id is not None:          # one item is only changed or removed here, never opened
+            return Response({'error': 'Open the menu instead.'}, status=405)
         v = visible_vendors(request.user).filter(id=vendor_id).first()
         if not v:
             return Response({'error': 'Not found'}, status=404)
