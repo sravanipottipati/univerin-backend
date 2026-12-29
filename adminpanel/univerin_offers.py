@@ -72,7 +72,7 @@ def offer_json(o):
         'per_buyer_limit': o.per_buyer_limit, 'budget': str(money(o.budget)), 'spent': str(money(used)),
         'left': str(money(left)), 'uses': agg['n'] or 0, 'food_sold': str(money(agg['food'] or 0)),
         'status': o.status, 'state': univerin.state(o, left), 'created_by': o.created_by,
-        'model_a_only': o.model_a_only, 'proposed': o.proposed, 'decided_by': o.decided_by, 'decision_note': o.decision_note,
+        'model_a_only': o.model_a_only, 'first_order_only': o.first_order_only, 'proposed': o.proposed, 'decided_by': o.decided_by, 'decision_note': o.decision_note,
         'version': o.updated_at.isoformat(),
         'loss_note': loss_note(o.discount_type, o.discount_value, o.max_discount, o.min_order),
     }
@@ -82,7 +82,7 @@ def snapshot(o):
     """For the audit log."""
     d = offer_json(o)
     out = {k: d[k] for k in ('code', 'headline', 'target', 'towns', 'categories', 'starts_on', 'ends_on', 'lifetime',
-                             'per_buyer_limit', 'budget', 'status', 'model_a_only')}
+                             'per_buyer_limit', 'budget', 'status', 'model_a_only', 'first_order_only')}
     out['restaurants'] = [v['name'] for v in d['vendors']]
     out['products'] = [p['name'] for p in d['products']]
     return out
@@ -178,6 +178,7 @@ def read_offer(data, o=None):
         raise CouponError('Choose an end date after the start date.')
 
     f['model_a_only'] = data.get('model_a_only') in (True, 'true', 1, '1')
+    f['first_order_only'] = data.get('first_order_only') in (True, 'true', 1, '1')
     f['target'] = data.get('target')
     if f['target'] not in dict(UniverinOffer.TARGETS):
         raise CouponError('Choose where the offer works.')

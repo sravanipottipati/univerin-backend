@@ -117,6 +117,15 @@ class UniverinOfferTests(TestCase):
             UniverinOffer.objects.filter(pk=o.pk).update(**change)
             self.assertIsNone(self.quote('UNI50', [self.meal, self.cake])['coupon'])
 
+    def test_first_order_only(self):
+        self.offer(first_order_only=True)
+        self.assertEqual(D(self.quote('UNI50')['coupon']['discount']), D('50'))
+        o = Order.objects.create(buyer=self.buyer, vendor=self.other, total_amount=100, delivery_address='x', status='cancelled')
+        self.assertEqual(D(self.quote('UNI50')['coupon']['discount']), D('50'))     # a cancelled order does not count
+        Order.objects.filter(pk=o.pk).update(status='delivered')
+        self.assertIn('first UNIVERIN order', self.quote('UNI50')['coupon_error'])
+        self.assertIsNone(self.quote()['coupon'])                                   # not picked by itself either
+
     def test_order_saves_the_use_and_cancel_gives_it_back(self):
         o = self.offer(budget=D('60'))
         res = self.order('UNI50')

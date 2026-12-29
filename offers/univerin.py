@@ -107,6 +107,12 @@ def amount_off(offer, value):
     return money(min(d, value))
 
 
+def has_ordered(buyer):
+    """The buyer already has a UNIVERIN order that was not cancelled or rejected."""
+    from orders.models import Order
+    return Order.objects.filter(buyer=buyer).exclude(status__in=('cancelled', 'rejected')).exists()
+
+
 def live_for(vendor, buyer):
     """Offers this buyer can still use at this restaurant now."""
     now = timezone.now()
@@ -115,6 +121,8 @@ def live_for(vendor, buyer):
         if not covers_shop(o, vendor) or used_up(o):
             continue
         if buyer is not None and buyer_uses(o, buyer) >= o.per_buyer_limit:
+            continue
+        if o.first_order_only and buyer is not None and has_ordered(buyer):
             continue
         out.append(o)
     return out
@@ -138,6 +146,8 @@ def check(offer, vendor, buyer, food_value, items):
         raise CouponError('This offer is not valid at this restaurant.')
     if buyer is not None and buyer_uses(offer, buyer) >= offer.per_buyer_limit:
         raise CouponError('You have already used this offer.')
+    if offer.first_order_only and buyer is not None and has_ordered(buyer):
+        raise CouponError('This offer is only for your first UNIVERIN order.')
     value = eligible_value(offer, items)
     if value <= 0:
         raise CouponError('This offer is not for the items in your cart.')

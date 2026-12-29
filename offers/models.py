@@ -142,6 +142,7 @@ class UniverinOffer(models.Model):
     budget = _money()
     status = models.CharField(max_length=10, choices=STATUSES, default='active')
     model_a_only = models.BooleanField(default=False)      # only restaurants on Model A
+    first_order_only = models.BooleanField(default=False)  # only a buyer's first UNIVERIN order (founder, 29 Dec 2026)
     # Town admins ask for an offer; it works only after the Super Admin approves it (founder, 19 Dec 2026).
     proposed = models.BooleanField(default=False)
     decided_by = models.CharField(max_length=120, blank=True, default='')
