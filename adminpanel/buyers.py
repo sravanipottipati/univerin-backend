@@ -98,6 +98,7 @@ class BuyerDetailView(AdminView):
             'notes': [{'id': n.id, 'text': n.text, 'by': n.author.full_name, 'at': n.created_at.isoformat()}
                       for n in BuyerNote.objects.filter(user=u).select_related('author')[:50]],
             'can_manage': request.user.can('buyers.manage'),
+            'can_delete': request.user.can('buyers.manage') and request.user.role.key == 'super_admin' and not u.is_deleted,
         })
         return Response(data)
 
@@ -121,6 +122,8 @@ class BuyerHoldView(AdminView):
     permission_classes = [AdminPermission.require('buyers.manage')]
 
     def post(self, request, buyer_id, action):
+        if action == 'delete':
+            return self.delete_account(request, buyer_id)
         if action not in ('hold', 'release'):
             return Response({'error': 'Unknown action'}, status=400)
         reason = (request.data.get('reason') or '').strip()
@@ -141,4 +144,27 @@ class BuyerHoldView(AdminView):
                 existing.delete()
             audit(request, f'buyer_{action}', entity='buyer', entity_id=u.id, reason=reason,
                   after={'buyer': u.full_name, 'phone': u.phone_number})
+        return Response({'ok': True})
+
+    def delete_account(self, request, buyer_id):
+        """Founder, 29 Dec 2026: Super Admin deletes a buyer account (e.g. someone who signed up as a
+        buyer by mistake and wants to join as a delivery partner). Only buyers with no orders, payments or
+        reviews; the phone number becomes free to register again. Cannot be undone."""
+        from users.deletion.buyer_erasure import BuyerErasureNotReadyError, erase_buyer_personal_data
+        if request.user.role.key != 'super_admin':
+            return Response({'error': 'Only a Super Admin can delete accounts.'}, status=403)
+        reason = (request.data.get('reason') or '').strip()
+        if len(reason) < 5:
+            return Response({'error': 'Please write a reason (at least 5 characters).'}, status=400)
+        u = scoped_buyers(request.user).filter(id=buyer_id, is_deleted=False).first()
+        if not u:
+            return Response({'error': 'Not found'}, status=404)
+        before = {'buyer': u.full_name, 'phone': u.phone_number}
+        try:
+            with transaction.atomic():
+                erase_buyer_personal_data(u)
+                audit(request, 'buyer_delete', entity='buyer', entity_id=u.id, reason=reason, after=before)
+        except BuyerErasureNotReadyError:
+            return Response({'error': 'This buyer has orders, payments, reviews or a profile photo, so the account '
+                                      'cannot be deleted here. Please ask the developer.'}, status=400)
         return Response({'ok': True})

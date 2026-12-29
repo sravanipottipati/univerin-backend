@@ -39,8 +39,10 @@ ACTIONS = {
 
 def free_delivery_above(v):
     """The limit customers really get: ₹350 (or a commercial rule) once the new billing is on for all."""
+    from decimal import Decimal
     from billing.commercial import FreeDelivery
-    return FreeDelivery().above(v, v.min_order)
+    value = FreeDelivery().above(v, v.min_order)
+    return Decimal(str(value)) if value is not None else None   # the new billing gives a float (29 Dec 2026 fix)
 
 
 def mask(value, keep=4):
