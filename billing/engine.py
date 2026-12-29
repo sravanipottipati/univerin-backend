@@ -79,6 +79,9 @@ class PricingRules:
     modela_food_gst_on: str = FOOD_GST_ON_BUYER_PRICE      # CA
     modela_margin_gst_rate: Decimal = Decimal('0')         # CA: GST inside UNIVERIN's margin, if any
     modela_delivery_value_method: str = DELIVERY_VALUE_FEE_ONLY  # CA
+    # Launch offer (sir, 28 Dec 2026): when delivery is free for the buyer, UNIVERIN pays
+    # the partner the normal band fee, so riders do not earn less. Switch FREE_DELIVERY_RIDER_PAY_ENABLED.
+    univerin_pays_free_delivery: bool = False
 
 
 def buyer_unit_price(seller_price, rules: 'PricingRules') -> Decimal:
@@ -213,13 +216,17 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
                       + delivery_gst + platform_fee + platform_gst - univerin_discount)
 
     partner_compensation = contribution + customer_delivery_fee
+    rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
+    partner_compensation += rider_support
     restaurant_tds = pct(food_taxable, rules.tds_rate)
     restaurant_settlement = (food_taxable - commission - commission_gst
                              - contribution - restaurant_tds)
-    univerin_revenue = commission + platform_fee - univerin_discount
+    univerin_revenue = commission + platform_fee - univerin_discount - rider_support
     gst_liability = restaurant_gst + commission_gst + delivery_gst + platform_gst
 
     notes = []
+    if rider_support:
+        notes.append(f'UNIVERIN pays the partner the delivery fee of {rider_support} (free delivery launch offer).')
     if free_delivery:
         notes.append('Free delivery for the customer; the restaurant contribution still pays the partner.')
 
@@ -302,12 +309,16 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
                       + delivery_gst + platform_fee + platform_gst - univerin_discount)
 
     partner_compensation = allocation + customer_delivery_fee
+    rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
+    partner_compensation += rider_support
     restaurant_tds = pct(seller_value - restaurant_discount, rules.tds_rate)
     restaurant_settlement = seller_value - restaurant_discount - restaurant_tds   # no commission, no delivery deduction
-    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount
+    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount - rider_support
     gst_liability = restaurant_gst + delivery_gst + platform_gst + margin_gst
 
     notes = ['Model A: restaurant is paid its own price; the delivery allocation is funded by UNIVERIN from its margin.']
+    if rider_support:
+        notes.append(f'UNIVERIN pays the partner the delivery fee of {rider_support} (free delivery launch offer).')
     if free_delivery:
         notes.append('Free delivery for the customer; the UNIVERIN delivery allocation still pays the partner.')
 
