@@ -175,4 +175,13 @@ class RazorpayWebhookView(APIView):
                 settle(p)          # asks Razorpay again; counts the payment once
             except PayProblem:
                 return Response({'retry': True}, status=503)   # Razorpay retries later
+        elif rid and event.get('event') in ('payment.captured', 'order.paid'):
+            # A food order paid but never placed because the buyer's app closed (30 Dec 2026).
+            # The order is placed only after Razorpay itself confirms the payment again.
+            from orders.payment_views import place_paid_checkout
+            try:
+                place_paid_checkout(rid)
+            except Exception:
+                logging.getLogger(__name__).exception('Webhook could not place the paid order %s', rid)
+                return Response({'retry': True}, status=503)
         return Response({'ok': True})

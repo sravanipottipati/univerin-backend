@@ -45,7 +45,7 @@ class SettlementTests(TestCase):
         line = r.data['settlement']['lines'][0]
         # 2 orders × (150 − 15 − 2.70 GST on commission) = 264.60
         self.assertEqual((line['orders'], line['gross'], line['amount']), (2, '300.00', '264.60'))
-        self.assertTrue(line['bank']['account'].endswith('9012') and '1234' not in line['bank']['account'])
+        self.assertEqual(line['bank']['account'], '123456789012')      # 30 Dec 2026: Super Admin sees it in full
         self.assertEqual(c.post(API + 'settlements/', body, format='json', **h).status_code, 400)  # nothing left
         sid = r.data['settlement']['id']
         self.assertEqual(c.post(API + f"settlements/{sid}/lines/{line['id']}/paid/", {'reference': 'UTR1234'}, format='json', **h).status_code, 400)  # draft
@@ -55,6 +55,10 @@ class SettlementTests(TestCase):
         self.assertEqual((d['paid'], d['lines_paid']), ('264.60', 1))
         self.assertTrue(AuditLog.objects.filter(action='settlement_line_paid').exists())
         self.assertEqual(c.post(API + f'settlements/{sid}/cancel/', format='json', **h).status_code, 400)  # approved
+        from orders.models import Notification
+        n = Notification.objects.filter(title__startswith='₹264.60 paid').first()
+        self.assertIsNotNone(n)
+        self.assertIn('UTR1234', n.message)
 
     def test_partner_run_nets_cod_cash(self):
         c, h = self.client_for()

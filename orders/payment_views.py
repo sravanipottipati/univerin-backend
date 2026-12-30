@@ -745,6 +745,22 @@ def recover_razorpay_checkout(request):
     if checkout.order_id:
         return Response({'order': OrderSerializer(checkout.order).data}, status=200)
 
+    payment_id, problem = verify_captured_checkout(checkout, logger)
+    if problem is not None:
+        return problem
+
+    return _create_order_from_verified_checkout(
+        checkout, razorpay_order_id, payment_id, request.user
+    )
+
+
+def verify_captured_checkout(checkout, logger=None):
+    """Ask Razorpay whether this checkout was paid exactly once with the right amount.
+    Returns (payment_id, None) when verified, else (None, Response). Shared by the buyer's recovery
+    and the Razorpay webhook (30 Dec 2026)."""
+    import logging
+    logger = logger or logging.getLogger(__name__)
+    razorpay_order_id = checkout.razorpay_order_id
     try:
         client = get_razorpay_client()
         remote_order = client.order.fetch(razorpay_order_id)
@@ -755,10 +771,10 @@ def recover_razorpay_checkout(request):
             or remote_order.get('currency') != 'INR'
             or int(remote_order.get('amount')) != checkout.amount_paise
         ):
-            return Response({'error': 'Payment order mismatch'}, status=409)
+            return None, Response({'error': 'Payment order mismatch'}, status=409)
 
         if not isinstance(result, dict) or not isinstance(result.get('items'), list):
-            return Response({'error': 'Payment verification incomplete'}, status=409)
+            return None, Response({'error': 'Payment verification incomplete'}, status=409)
 
         payments = result['items']
 
@@ -766,7 +782,7 @@ def recover_razorpay_checkout(request):
             int(result.get('count', -1)) != len(payments)
             or len(payments) >= 10
         ):
-            return Response({'error': 'Payment history requires reconciliation'}, status=409)
+            return None, Response({'error': 'Payment history requires reconciliation'}, status=409)
 
         captured = []
         pending = []
@@ -778,7 +794,7 @@ def recover_razorpay_checkout(request):
                 or payment.get('currency') != 'INR'
                 or int(payment.get('amount')) != checkout.amount_paise
             ):
-                return Response({'error': 'Payment details mismatch'}, status=409)
+                return None, Response({'error': 'Payment details mismatch'}, status=409)
 
             payment_status = payment.get('status')
 
@@ -788,23 +804,23 @@ def recover_razorpay_checkout(request):
                 pending.append(payment)
 
         if len(captured) > 1:
-            return Response({'error': 'Multiple captured payments require reconciliation'}, status=409)
+            return None, Response({'error': 'Multiple captured payments require reconciliation'}, status=409)
 
         if not captured:
             if pending:
-                return Response({
+                return None, Response({
                     'status': 'pending',
                     'message': 'Payment is still processing. Do not pay again.',
                 }, status=409)
 
-            return Response({
+            return None, Response({
                 'status': 'unpaid',
                 'message': 'No captured payment verified. Do not pay again until resolved.',
             }, status=409)
 
         payment_id = captured[0].get('id')
         if not isinstance(payment_id, str) or not payment_id.strip():
-            return Response({'error': 'Invalid captured payment ID'}, status=409)
+            return None, Response({'error': 'Invalid captured payment ID'}, status=409)
 
         verified_payment = client.payment.fetch(payment_id)
 
@@ -815,15 +831,29 @@ def recover_razorpay_checkout(request):
             or verified_payment.get('currency') != 'INR'
             or int(verified_payment.get('amount')) != checkout.amount_paise
         ):
-            return Response({'error': 'Captured payment verification failed'}, status=409)
+            return None, Response({'error': 'Captured payment verification failed'}, status=409)
 
     except (TypeError, ValueError, OverflowError, AttributeError):
         logger.exception('Invalid Razorpay recovery response')
-        return Response({'error': 'Payment verification unavailable. Do not pay again.'}, status=503)
+        return None, Response({'error': 'Payment verification unavailable. Do not pay again.'}, status=503)
     except Exception:
         logger.exception('Razorpay recovery service failure')
-        return Response({'error': 'Payment verification unavailable. Do not pay again.'}, status=503)
+        return None, Response({'error': 'Payment verification unavailable. Do not pay again.'}, status=503)
 
-    return _create_order_from_verified_checkout(
-        checkout, razorpay_order_id, payment_id, request.user
-    )
+    return payment_id, None
+
+
+def place_paid_checkout(razorpay_order_id):
+    """Razorpay webhook (30 Dec 2026): the buyer paid but the app never came back to place the order.
+    Places it from the server-verified payment. Safe to run any number of times (the checkout row is locked)."""
+    from orders.models import RazorpayCheckout
+    checkout = RazorpayCheckout.objects.select_related('order', 'buyer').filter(razorpay_order_id=razorpay_order_id).first()
+    if checkout is None:
+        return 'not ours'
+    if checkout.order_id:
+        return 'already placed'
+    payment_id, problem = verify_captured_checkout(checkout)
+    if problem is not None:
+        return 'not verified'
+    r = _create_order_from_verified_checkout(checkout, razorpay_order_id, payment_id, checkout.buyer)
+    return 'placed' if getattr(r, 'status_code', 500) in (200, 201) else 'not placed'

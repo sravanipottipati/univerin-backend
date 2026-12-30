@@ -134,6 +134,8 @@ def build_partner_lines(orders, rewards=()):
 
 def line_json(l, me, full=False):
     bank = dict(l.bank or {})
+    # Founder, 30 Dec 2026: a Super Admin sees the full account number, to pay it by net banking.
+    full = full or getattr(getattr(me, 'role', None), 'key', '') == 'super_admin'
     if bank.get('account') and not full:
         bank['account'] = mask(bank['account'])
     return {'id': l.id, 'payee': l.payee_name, 'town': l.town, 'orders': l.orders, 'gross': money(l.gross),
@@ -441,7 +443,23 @@ class SettlementLineView(AdminView):
             audit(request, f'settlement_line_{action}', entity='settlement', entity_id=s.id,
                   before={'status': before}, after={'payee': line.payee_name, 'amount': money(line.amount),
                                                      'status': line.status, 'reference': line.payment_ref})
+        if action == 'paid':
+            tell_paid(line, s)
         return Response({'ok': True, 'line': line_json(line, me)})
+
+
+def tell_paid(line, s):
+    """Founder, 30 Dec 2026: the restaurant or partner gets a message with the amount and the bank reference."""
+    try:
+        from orders.views import create_notification
+        user = line.vendor.user if line.vendor_id else line.partner
+        if user is None:
+            return
+        when = s.period_from.strftime('%d %b') if s.period_from == s.period_to else f"{s.period_from:%d %b} to {s.period_to:%d %b}"
+        create_notification(user=user, notif_type='settlement', title=f'₹{money(line.amount)} paid to your account',
+                            message=f'Your UNIVERIN earnings for {when} are paid. Bank reference (UTR): {line.payment_ref}.')
+    except Exception:  # noqa: BLE001 - a message problem must never undo a payment record
+        pass
 
 
 class SettlementLineStatementView(AdminView):
