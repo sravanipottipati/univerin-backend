@@ -259,7 +259,14 @@ CACHES = {
         'BACKEND': 'django.core.cache.backends.db.DatabaseCache',
         'LOCATION': 'univerin_login_cache',
         'TIMEOUT': 900,
-    }
+    },
+    # Ready-made shop menus for the home list, in each worker's memory (vendors/menu_cache.py).
+    'menus': {
+        'BACKEND': 'django.core.cache.backends.locmem.LocMemCache',
+        'LOCATION': 'univerin-menus',
+        'TIMEOUT': 60,
+        'OPTIONS': {'MAX_ENTRIES': 2000},
+    },
 }
 
 # Account deletion: Cloudinary read-only verification.

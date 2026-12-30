@@ -260,3 +260,11 @@ class AddVariantSerializer(serializers.ModelSerializer):
         attrs = super().validate(attrs)
         validate_offer_price(attrs, self.instance)
         return attrs
+
+
+class NearbyVendorSerializer(VendorSerializer):
+    """The home list: the same shop fields, with the menu added from vendors/menu_cache.py."""
+    products = None
+
+    class Meta(VendorSerializer.Meta):
+        fields = [f for f in VendorSerializer.Meta.fields if f != 'products']

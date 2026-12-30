@@ -86,9 +86,6 @@ class NearbyShopsView(APIView):
             shops = shops.filter(Q(category=category) | Q(extra_categories__icontains=f'"{category}"'))
 
         shops = list(shops)
-        # Each shop's products and sizes come in 2 queries in total, not
-        # one query per product (this made the home page slow).
-        prefetch_related_objects(shops, 'products__variants')
 
         if buyer_lat and buyer_lng:
             try:
@@ -148,14 +145,24 @@ class NearbyShopsView(APIView):
             except (ValueError, TypeError):
                 pass
 
-        serializer = VendorSerializer(
-            shops, many=True,
-            context={'request': request}
-        )
+        # Menus are the same for every buyer: built once and kept ready (vendors/menu_cache.py, 30 Dec 2026).
+        from .menu_cache import menus
+        from .serializers import NearbyVendorSerializer, ProductSerializer
+
+        def build(missing):
+            # Each shop's products and sizes come in 2 queries in total, not one query per product.
+            prefetch_related_objects(missing, 'products__variants')
+            return {v.pk: [dict(p) for p in ProductSerializer(v.products.all(), many=True, context={'request': request}).data]
+                    for v in missing}
+
+        menu = menus(shops, build)
+        data = NearbyVendorSerializer(shops, many=True, context={'request': request}).data
+        for v, row in zip(shops, data):
+            row['products'] = menu[v.pk]
         return Response({
             'count':        len(shops),
             'buyer_radius': buyer_radius,
-            'shops':        serializer.data
+            'shops':        data
         })
 
 
