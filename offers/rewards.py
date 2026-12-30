@@ -434,5 +434,7 @@ def for_buyer(buyer, town):
                     **(_part2_json(buyer, plan, now) if part2() else {}),
                     'budget_over': budget(row, now)['left'] < min((Decimal(str(m['amount'])) for m in steps), default=D0)}
     from . import birthdays, invites
-    return {'enabled': bool(progress or rows), 'birthday': birthdays.for_buyer(buyer) if progress else None, 'invite': invites.for_buyer(buyer, now) if progress else None, 'progress': progress, 'ready': sorted((r for r in rows if r['state'] == 'active'), key=lambda r: r['expires_at']),
+    invite = invites.for_buyer(buyer, now)     # founder, 30 Dec 2026: the invite shows for every buyer, town or not
+    return {'enabled': bool(progress or rows or invite), 'birthday': birthdays.for_buyer(buyer) if progress else None, 'invite': invite,
+            'progress': progress, 'ready': sorted((r for r in rows if r['state'] == 'active'), key=lambda r: r['expires_at']),
             'past': [r for r in rows if r['state'] != 'active']}

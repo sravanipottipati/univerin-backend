@@ -368,6 +368,12 @@ class InviteTests(RewardTests):
     def invites(self, user=None):
         return [(k, a) for k, _, a in self.got(user) if k.startswith('invite')]
 
+    def test_invite_shows_even_when_the_town_has_no_rewards(self):
+        d = self.as_user(self.buyer).get('/api/offers/rewards/?town=Nowhere').data
+        self.assertTrue(d['enabled'])
+        self.assertIsNone(d['progress'])
+        self.assertEqual(d['invite']['code'], self.code)
+
     def test_both_get_25_once_after_the_friends_order(self):
         self.assertEqual(self.page()['code'], self.code)                       # the code stays the same
         self.assertEqual(self.enter(code=f' {self.code.lower()} ').status_code, 200)
