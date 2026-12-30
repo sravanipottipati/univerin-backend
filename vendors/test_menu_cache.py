@@ -53,3 +53,16 @@ class MenuCacheTests(TestCase):
         rows = {s['id']: s for s in self.client.get(URL).json()['shops']}
         prices = [x['price'] for d in rows[str(self.shops[2].pk)]['products'] for x in d['variants']]
         self.assertIn('199.00', prices)
+
+
+    def test_lite_list_has_cards_only(self):
+        full = {r['id']: r for r in self.client.get(URL).json()['shops']}
+        lite = self.client.get(URL + '&lite=1').json()['shops']
+        self.assertEqual(len(lite), 3)
+        for r in lite:
+            self.assertNotIn('products', r)
+            self.assertEqual(r['dish_count'], 5)
+            self.assertTrue(r['has_veg'])
+            self.assertEqual(r['tags'], ['Meals'])
+            self.assertEqual({k: v for k, v in full[r['id']].items() if k != 'products'},
+                             {k: v for k, v in r.items() if k not in ('has_veg', 'pure_veg', 'tags', 'dish_count')})

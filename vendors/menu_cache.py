@@ -55,3 +55,20 @@ def connect():
     for model in (Product, ProductVariant):
         post_save.connect(_changed, sender=model, dispatch_uid=f'menu-cache-save-{model.__name__}')
         post_delete.connect(_changed, sender=model, dispatch_uid=f'menu-cache-delete-{model.__name__}')
+
+
+def _veg(p):
+    return p.get('food_type') in ('veg', 'vegan') if p.get('food_type') else p.get('is_veg') is not False
+
+
+def card_facts(products, category=''):
+    """What a restaurant card needs from its menu (same rules as the app's vegMode.js and shopTags)."""
+    live = [p for p in products if not p.get('is_draft')]
+    tags = []
+    for key in ('cuisine', 'category'):
+        for p in products:
+            t = p.get(key)
+            if t and t not in tags and len(tags) < 3 and not (key == 'category' and t.replace('_', '').isalpha() and t.islower()):
+                tags.append(t)
+    return {'has_veg': (not products) or any(_veg(p) for p in live), 'pure_veg': bool(live) and all(_veg(p) for p in live),
+            'tags': tags, 'dish_count': len(live)}

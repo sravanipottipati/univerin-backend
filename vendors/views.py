@@ -157,8 +157,14 @@ class NearbyShopsView(APIView):
 
         menu = menus(shops, build)
         data = NearbyVendorSerializer(shops, many=True, context={'request': request}).data
+        # ?lite=1 (app 1.0.10, founder 30 Dec 2026): restaurant cards only, no menus; the shop page loads its own menu.
+        lite = request.query_params.get('lite') in ('1', 'true')
+        from .menu_cache import card_facts
         for v, row in zip(shops, data):
-            row['products'] = menu[v.pk]
+            if lite:
+                row.update(card_facts(menu[v.pk], row.get('category')))
+            else:
+                row['products'] = menu[v.pk]
         return Response({
             'count':        len(shops),
             'buyer_radius': buyer_radius,
