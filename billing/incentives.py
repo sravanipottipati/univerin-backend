@@ -33,7 +33,10 @@ def rule_applies(rule, town, at):
 
 def incentives_for(town, at=None):
     """[{kind, rule_id, name, amount}] that apply to a delivery in `town` at `at`."""
+    from django.conf import settings
     from .models import IncentiveRule
+    if getattr(settings, 'RIDER_PAY_FOOD_SHARE_ONLY', False):
+        return []                            # founder, 30 Dec 2026: no peak, rain or festival bonus
     at = at or timezone.now()
     best = {}
     for rule in IncentiveRule.objects.filter(is_active=True):

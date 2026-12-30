@@ -36,7 +36,11 @@ FESTIVAL_KEY = 'festival-milestone-last-day'
 
 
 def on():
-    return bool(getattr(settings, 'MONTHLY_REWARDS_ENABLED', False))
+    return bool(getattr(settings, 'MONTHLY_REWARDS_ENABLED', False)) and not only_food_share()
+
+
+def only_food_share():
+    return bool(getattr(settings, 'RIDER_PAY_FOOD_SHARE_ONLY', False))
 
 
 def month_bounds(y, m):
@@ -146,6 +150,8 @@ def run_daily(now=None):
         return []
     made, yesterday = [], now.date() - timedelta(days=1)
     seen = AdminSetting.objects.filter(key=FESTIVAL_KEY).first()
+    if only_food_share():
+        return []                            # founder, 30 Dec 2026: no festival milestones or monthly rewards
     if not seen or seen.value.get('day') != str(yesterday):
         made += close_festival_day(yesterday)
         AdminSetting.objects.update_or_create(key=FESTIVAL_KEY, defaults={'value': {'day': str(yesterday)}})

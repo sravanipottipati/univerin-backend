@@ -34,8 +34,9 @@ def active_config(at=None):
 def rules_from_config(config):
     from django.conf import settings
     pays = getattr(settings, 'FREE_DELIVERY_RIDER_PAY_ENABLED', False)
+    only = getattr(settings, 'RIDER_PAY_FOOD_SHARE_ONLY', False)
     if config is None:
-        return PricingRules(univerin_pays_free_delivery=pays)
+        return PricingRules(univerin_pays_free_delivery=pays, rider_food_share_only=only)
     bands = tuple((Decimal(b.up_to_km), Decimal(b.fee)) for b in config.bands.all())
     kwargs = dict(
         platform_fee=config.platform_fee,
@@ -55,6 +56,7 @@ def rules_from_config(config):
         modela_margin_gst_rate=config.modela_margin_gst_rate,
         modela_delivery_value_method=config.modela_delivery_value_method,
         univerin_pays_free_delivery=pays,
+        rider_food_share_only=only,
     )
     if bands:
         kwargs['delivery_bands'] = bands

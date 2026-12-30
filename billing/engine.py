@@ -82,6 +82,8 @@ class PricingRules:
     # Launch offer (sir, 28 Dec 2026): when delivery is free for the buyer, UNIVERIN pays
     # the partner the normal band fee, so riders do not earn less. Switch FREE_DELIVERY_RIDER_PAY_ENABLED.
     univerin_pays_free_delivery: bool = False
+    # Switch RIDER_PAY_FOOD_SHARE_ONLY: the partner gets only the food share; a delivery fee the buyer pays stays with UNIVERIN.
+    rider_food_share_only: bool = False
 
 
 def buyer_unit_price(seller_price, rules: 'PricingRules') -> Decimal:
@@ -218,10 +220,13 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
     partner_compensation = contribution + customer_delivery_fee
     rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
     partner_compensation += rider_support
+    fee_kept = ZERO
+    if rules.rider_food_share_only:
+        partner_compensation, rider_support, fee_kept = contribution, ZERO, customer_delivery_fee
     restaurant_tds = pct(food_taxable, rules.tds_rate)
     restaurant_settlement = (food_taxable - commission - commission_gst
                              - contribution - restaurant_tds)
-    univerin_revenue = commission + platform_fee - univerin_discount - rider_support
+    univerin_revenue = commission + platform_fee - univerin_discount - rider_support + fee_kept
     gst_liability = restaurant_gst + commission_gst + delivery_gst + platform_gst
 
     notes = []
@@ -311,9 +316,12 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
     partner_compensation = allocation + customer_delivery_fee
     rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
     partner_compensation += rider_support
+    fee_kept = ZERO
+    if rules.rider_food_share_only:
+        partner_compensation, rider_support, fee_kept = allocation, ZERO, customer_delivery_fee
     restaurant_tds = pct(seller_value - restaurant_discount, rules.tds_rate)
     restaurant_settlement = seller_value - restaurant_discount - restaurant_tds   # no commission, no delivery deduction
-    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount - rider_support
+    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount - rider_support + fee_kept
     gst_liability = restaurant_gst + delivery_gst + platform_gst + margin_gst
 
     notes = ['Model A: restaurant is paid its own price; the delivery allocation is funded by UNIVERIN from its margin.']

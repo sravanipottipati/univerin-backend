@@ -103,7 +103,10 @@ def close_day(town_bonus, day):
 
 def run_daily(now=None):
     """Called often by the worker: from 00:15 closes yesterday, and days missed while it was down."""
+    from django.conf import settings
     from adminpanel.models import AdminSetting
+    if getattr(settings, 'RIDER_PAY_FOOD_SHARE_ONLY', False):
+        return []                            # founder, 30 Dec 2026: no daily bonus
     now = timezone.localtime(now or timezone.now())
     if (now.hour, now.minute) < (0, 15):
         return []
@@ -125,6 +128,9 @@ def run_daily(now=None):
 # ── What the partner sees ─────────────────────────────────────────────────
 def progress(user, day=None):
     """Today's bonus for the partner's app, or None when their town has no daily bonus."""
+    from django.conf import settings
+    if getattr(settings, 'RIDER_PAY_FOOD_SHARE_ONLY', False):
+        return None                          # the app hides the daily bonus card
     day = day or timezone.localdate()
     t = TownBonus.objects.filter(town__iexact=(user.town or '').strip()).first()
     if t is None or not t.runs_on(day):
