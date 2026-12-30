@@ -97,8 +97,12 @@ def _refunded(order):
             and (r.amount_paise is None or r.amount_paise >= int(order.total_amount * 100)))
 
 
-def counts(order):
-    return (order.status == 'delivered' and order.delivered_at is not None and _model_a(order) and not _refunded(order)
+# Founder, 30 Dec 2026: the referral and the first-order reward work with every restaurant, Model A or B.
+ANY_SHOP_KINDS = ('invite', 'invited', 'first')
+
+
+def counts(order, any_model=False):
+    return (order.status == 'delivered' and order.delivered_at is not None and (any_model or _model_a(order)) and not _refunded(order)
             and (order.payment_mode == 'cod' or order.payment_status == 'paid')
             and order.vendor.category not in NOT_FOOD
             and order.buyer_id not in (order.vendor.user_id, order.delivery_partner_id))
@@ -117,14 +121,35 @@ def _had_order_before(order):
     return any(not _refunded(o) for o in rows.select_related('refund')[:20])
 
 
+def _first_any(order, now):
+    """The first-order reward from a restaurant that is not on Model A. Safe to run again (one per buyer)."""
+    plan = plan_now()
+    if plan.first_amount <= 0 or _had_order_before(order):
+        return []
+    with transaction.atomic():
+        town = town_row(order.vendor.town, lock=True)
+        if town is None or not town.is_on or town.on_since is None or order.delivered_at < town.on_since:
+            return []
+        if BuyerReward.objects.filter(buyer=order.buyer, kind='first').exclude(status='reversed').exists():
+            return []
+        if budget(town, now)['left'] < plan.first_amount:
+            return []
+        return [make(town, order.buyer, 'first', Decimal(plan.first_amount), plan, order, now, source_order=order)]
+
+
 def on_delivered(order_id, now=None):
     """Count a delivered order and give the rewards it reaches. Safe to run again. Returns the new rewards."""
     from orders.models import Order
     from . import invites
     now = now or timezone.now()
     order = (Order.objects.select_related('buyer', 'vendor', 'pricing_breakdown', 'refund').filter(pk=order_id).first())
-    if order is None or not enabled(order.buyer) or not counts(order):
+    if order is None or not enabled(order.buyer):
         return []
+    if not counts(order):
+        # Not a Model A order: only the first-order reward and a friend's invite reward come from it.
+        if not counts(order, any_model=True):
+            return []
+        return _told(_first_any(order, now) + invites.friend_ordered_any(order, now))
     with transaction.atomic():
         town = town_row(order.vendor.town, lock=True)          # one at a time in a town: budget and milestones stay right
         if town is None or not town.is_on or town.on_since is None or order.delivered_at < town.on_since:
@@ -267,7 +292,7 @@ def check(reward, vendor, buyer, food_value, now=None):
         raise CouponError('This reward has expired.')
     if (vendor.town or '').strip().lower() != reward.town.strip().lower():
         raise CouponError(f'This reward is only for restaurants in {reward.town}.')
-    if effective_model(vendor) != 'A' or vendor.category in NOT_FOOD:
+    if (effective_model(vendor) != 'A' and reward.kind not in ANY_SHOP_KINDS) or vendor.category in NOT_FOOD:
         raise CouponError('Rewards cannot be used at this restaurant.')
     if money(food_value) < reward.min_order:
         raise CouponError(f'This reward needs food worth at least ₹{reward.min_order:.0f} before GST.')
@@ -332,7 +357,14 @@ def sweep(now=None):
               .select_related('source_order__refund')):
         if _refunded(r.source_order):
             _take_back(r.pk, r.source_order)
+    # A first-order reward from a non-Model A order that was then fully refunded goes back too.
+    for r in (BuyerReward.objects.filter(kind='first', occasion__isnull=True, status='active',
+                                         source_order__refund__status__in=('approved', 'processed'))
+              .select_related('source_order__refund')):
+        if _refunded(r.source_order):
+            _take_back(r.pk, r.source_order)
     from . import birthdays, invites
+    invites.catch_up_any(now - CATCH_UP)
     invites.give_waiting(now)
     birthdays.run(now)
     for oc in (RewardOccasion.objects.filter(removed_at__isnull=True, order__refund__status__in=('approved', 'processed'))

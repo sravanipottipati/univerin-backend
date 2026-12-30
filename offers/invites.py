@@ -109,7 +109,7 @@ def _give(town, invite, plan, now):
     if rw.budget(town, now)['left'] < invite.amount * 2 or _given_this_month(invite.inviter, now) >= plan.invite_month_max:
         return []
     more = dict(occasion=invite.occasion, invite=invite)
-    made = [rw.make(town, invite.friend, 'invited', invite.amount, plan, invite.order, now, cycle=invite.occasion.cycle, **more),
+    made = [rw.make(town, invite.friend, 'invited', invite.amount, plan, invite.order, now, cycle=invite.occasion.cycle if invite.occasion else None, **more),
             rw.make(town, invite.inviter, 'invite', invite.amount, plan, invite.order, now, **more)]
     invite.status, invite.done_at = 'done', now
     invite.save(update_fields=['status', 'done_at'])
@@ -121,8 +121,9 @@ def give_waiting(now=None):
     if not on():
         return
     now = now or timezone.now()
-    rows = Invite.objects.filter(status='due', occasion__isnull=False, order__isnull=False, created_at__gte=now - GIVE_WITHIN)
-    for pk, town_name in rows.values_list('pk', 'occasion__cycle__town'):
+    rows = Invite.objects.filter(status='due', order__isnull=False, created_at__gte=now - GIVE_WITHIN)
+    for pk, cycle_town, shop_town in rows.values_list('pk', 'occasion__cycle__town', 'order__vendor__town'):
+        town_name = cycle_town or shop_town            # no occasion: the friend's order was not on Model A
         try:
             with transaction.atomic():
                 town = rw.town_row(town_name, lock=True)
@@ -165,3 +166,40 @@ def for_buyer(buyer, now):
     return {'code': code_for(buyer), 'amount': str(plan.invite_amount), 'min': str(plan.invite_min), 'month_max': plan.invite_month_max,
             'joined': len(sent), 'rewarded': sent.count('done'), 'can_enter': mine is None and not has_ordered(buyer),
             'mine': mine and mine.status}
+
+
+
+def friend_ordered_any(order, now):
+    """The friend's order is from a restaurant that is not on Model A (founder, 30 Dec 2026: the referral is the
+    same everywhere). It earns only the invite reward; nothing else counts. Safe to run again."""
+    if not on() or not Invite.objects.filter(friend=order.buyer, status='waiting').exists():
+        return []
+    with transaction.atomic():
+        town = rw.town_row(order.vendor.town, lock=True)
+        if town is None or not town.is_on or town.on_since is None or order.delivered_at < town.on_since:
+            return []
+        return friend_ordered(town, None, rw.plan_now(), order, now)
+
+
+def catch_up_any(since):
+    """Every few minutes: a friend's delivered order that was missed at delivery, and full refunds of those
+    invite-only orders (they have no counted occasion, so the usual refund path does not see them)."""
+    from orders.models import Order
+    waiting = Invite.objects.filter(status='waiting').values_list('friend_id', flat=True)
+    no_first = BuyerReward.objects.filter(kind='first').exclude(status='reversed').values_list('buyer_id', flat=True)
+    from django.db.models import Q
+    for pk in (Order.objects.filter(Q(buyer_id__in=waiting) | ~Q(buyer_id__in=no_first), status='delivered', delivered_at__gte=since)
+               .exclude(pricing_breakdown__pricing_model='A').values_list('pk', flat=True)[:200]):
+        rw.on_delivered(pk)
+    for invite in (Invite.objects.filter(occasion__isnull=True, order__isnull=False, status__in=('check', 'due', 'done'))
+                   .select_related('order__refund')[:200]):
+        if rw._refunded(invite.order):
+            with transaction.atomic():
+                inv = Invite.objects.select_for_update().get(pk=invite.pk)
+                if inv.status in ('check', 'due'):
+                    inv.status, inv.order, inv.why = 'waiting', None, ''
+                else:
+                    for pk in BuyerReward.objects.filter(invite=inv, status='active').values_list('pk', flat=True):
+                        rw._take_back(pk, inv.order)
+                    inv.status = 'cancelled'
+                inv.save()

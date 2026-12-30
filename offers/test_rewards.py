@@ -111,7 +111,8 @@ class RewardTests(TestCase):
         self.deliver(buyer=self.shop.user)
         self.assertEqual(RewardOccasion.objects.count(), 0)
         self.deliver()                       # counts, but it is not this buyer's first order on UNIVERIN
-        self.assertEqual((self.got(), RewardOccasion.objects.count()), ([], 1))
+        # 30 Dec 2026: the first (Model B) order already gave the first-order reward; it still counts for nothing else.
+        self.assertEqual((self.got(), RewardOccasion.objects.count()), ([('first', 0, 15)], 1))
 
     def test_multi_shop_payment_counts_once(self):
         from orders.models import MultiShopCheckout
@@ -187,7 +188,9 @@ class RewardTests(TestCase):
         self.assertIn('at least ₹199', self.quote(code)['coupon_error'])
         self.assertIsNotNone(self.quote(code, price='160')['coupon'])     # buyer price 200
         Vendor.objects.filter(pk=self.shop.pk).update(pricing_model='B')
-        self.assertIn('cannot be used at this restaurant', self.quote(code, price='300')['coupon_error'])
+        self.assertIsNotNone(self.quote(code, price='300')['coupon'])     # 30 Dec 2026: the first-order reward works at Model B too
+        BuyerReward.objects.update(kind='repeat', milestone=3)
+        self.assertIn('cannot be used at this restaurant', self.quote(code, price='300')['coupon_error'])   # other rewards: Model A only
         other = APIClient(); other.force_authenticate(User.objects.create(full_name='C', phone_number='9000000699', user_type='buyer'))
         self.client = other
         self.assertIsNone(self.quote(code)['coupon'])
@@ -386,6 +389,35 @@ class InviteTests(RewardTests):
         self.assertEqual(BuyerReward.objects.filter(invite__isnull=False).count(), 2)
         self.assertEqual(self.page()['rewarded'], 1)
         self.assertEqual(D(self.quote()['coupon']['discount']), D('25'))       # the inviter can use it
+
+    def test_first_order_reward_from_any_restaurant(self):
+        from orders.models import Refund
+        o = self.deliver(shop=self.shop_b)
+        self.assertEqual([k for k, _, _ in self.got()], ['first'])
+        self.deliver(shop=self.shop_b)
+        rewards.on_delivered(o.pk); rewards.sweep()
+        self.assertEqual([k for k, _, _ in self.got()], ['first'])            # once, and the 2nd order counts for nothing
+        Vendor.objects.filter(pk=self.shop.pk).update(pricing_model='B')
+        self.assertIsNotNone(self.quote(price='300')['coupon'])             # usable at a Model B shop
+        Refund.objects.create(order=o, requested_by=self.buyer, reason='x', status='approved')
+        rewards.sweep()
+        # The refunded order no longer counts, so the 2nd order becomes the first and earns it (same as Model A).
+        self.assertEqual(sorted(BuyerReward.objects.filter(kind='first').values_list('status', flat=True)), ['active', 'reversed'])
+
+    def test_any_restaurant_earns_and_uses_the_invite(self):
+        # Founder, 30 Dec 2026: the referral is the same for every restaurant, Model A or B.
+        from orders.models import Refund
+        self.assertEqual(self.enter().status_code, 200)
+        o = self.deliver(shop=self.shop_b, buyer=self.friend, food=D('199'))
+        self.assertEqual((self.invites(self.friend), self.invites()), ([('invited', 25)], [('invite', 25)]))
+        self.assertEqual([k for k, _, _ in self.got(self.friend, kind='first')], ['first'])   # plus the first-order reward
+        rewards.on_delivered(o.pk); rewards.sweep()
+        self.assertEqual(BuyerReward.objects.filter(invite__isnull=False).count(), 2)
+        Vendor.objects.filter(pk=self.shop.pk).update(pricing_model='B')
+        self.assertEqual(D(self.quote()['coupon']['discount']), D('25'))       # usable at a Model B shop too
+        Refund.objects.create(order=o, requested_by=self.friend, reason='x', status='approved')
+        rewards.sweep()
+        self.assertEqual(sorted(BuyerReward.objects.filter(invite__isnull=False).values_list('status', flat=True)), ['reversed', 'reversed'])
 
     def test_wrong_codes(self):
         reason = lambda r: r.data.get('reason')

@@ -299,7 +299,7 @@ class BuyerReward(models.Model):
     plan = models.ForeignKey(RewardPlan, on_delete=models.PROTECT, null=True, blank=True)      # empty = the founder's first amounts
     cycle = models.ForeignKey(RewardCycle, on_delete=models.CASCADE, null=True, blank=True, related_name='rewards')     # empty for the inviter
     invite = models.ForeignKey(Invite, on_delete=models.CASCADE, null=True, blank=True, related_name='rewards')
-    occasion = models.ForeignKey(RewardOccasion, on_delete=models.CASCADE, related_name='rewards')
+    occasion = models.ForeignKey(RewardOccasion, on_delete=models.CASCADE, null=True, blank=True, related_name='rewards')   # empty: invite from a non-Model A order
     source_order = models.ForeignKey('orders.Order', on_delete=models.SET_NULL, null=True, blank=True, related_name='+')  # bigger order: the order it is for
     month = models.CharField(max_length=7, blank=True, default='')                # Silver and Gold: 2026-12, one coupon a month. Birthday: B2026
     status = models.CharField(max_length=10, choices=STATUSES, default='active')
