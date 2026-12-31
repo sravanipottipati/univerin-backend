@@ -351,6 +351,9 @@ FREE_DELIVERY_RIDER_PAY_ENABLED = os.environ.get('FREE_DELIVERY_RIDER_PAY_ENABLE
 # Founder, 30 Dec 2026: a rider is paid ONLY the 10% food share (and the rider referral). No delivery fee share,
 # no free-delivery top-up, no daily bonus, no peak/rain/festival bonus, no monthly status or champion.
 RIDER_PAY_FOOD_SHARE_ONLY = os.environ.get('RIDER_PAY_FOOD_SHARE_ONLY', 'False') == 'True'
+# Founder, 31 Dec 2026: a partner can mark "picked up" only with the restaurant's right pickup code or QR.
+# No "no code" skip and no pickup without a code (old app versions must update).
+PICKUP_CODE_REQUIRED = os.environ.get('PICKUP_CODE_REQUIRED', 'False') == 'True'
 # Try the new billing on a few accounts first (e.g. the founder's phone),
 # comma-separated: BILLING_V2_TEST_PHONES=9876543210,9123456780
 BILLING_V2_TEST_PHONES = tuple(p.strip() for p in os.environ.get('BILLING_V2_TEST_PHONES', '').split(',') if p.strip())

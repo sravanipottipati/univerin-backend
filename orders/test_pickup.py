@@ -45,6 +45,17 @@ class PickupTests(TestCase):
             self.assertEqual(self.pick(**body).status_code, 200)
             self.assertEqual(self.order.pickup_check, saved)
 
+    def test_code_required_switch_blocks_every_skip(self):
+        # Founder, 31 Dec 2026: with PICKUP_CODE_REQUIRED only the right code or QR picks up.
+        with self.settings(PICKUP_CODE_REQUIRED=True):
+            for body in ({'no_pickup_code': True}, {}, {'pickup_code': 'hello'}, {'pickup_code': 'https://example.com/photo'}):
+                r = self.pick(**body)
+                self.assertEqual(r.status_code, 400, body)
+                self.assertEqual(self.order.dp_status, 'arrived_at_shop')
+            self.assertEqual(self.pick(no_pickup_code=True).data['pickup_error'], 'code_needed')
+            self.assertEqual(self.pick(pickup_code=pickup_code(self.order)).status_code, 200)
+            self.assertEqual((self.order.dp_status, self.order.pickup_check), ('picked_up', 'code'))
+
     def test_guessing_is_stopped(self):
         wrong = f'{(int(pickup_code(self.order)) + 1) % 10000:04d}'
         for _ in range(10):

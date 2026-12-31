@@ -387,12 +387,17 @@ class DPOrderStatusUpdateView(APIView):
                 )
 
             if new_status == 'picked_up':
+                from django.conf import settings as conf_settings
                 from .pickup import PickupError, check
                 if 'pickup_code' in request.data:
                     try:
                         order.pickup_check = check(order, request.data.get('pickup_code'))
                     except PickupError as exc:
                         return Response(exc.body, status=http_status.HTTP_400_BAD_REQUEST)
+                elif getattr(conf_settings, 'PICKUP_CODE_REQUIRED', False):
+                    return Response({'error': "Ask the restaurant for this order's 4-digit pickup code. It is on the receipt "
+                                              "and on the order in the restaurant's app.", 'pickup_error': 'code_needed'},
+                                    status=http_status.HTTP_400_BAD_REQUEST)
                 elif request.data.get('no_pickup_code') is True:
                     order.pickup_check = 'none'   # shown to admins on the order
 
