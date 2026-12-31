@@ -47,9 +47,11 @@ def find_problems(now=None):
             town=o.vendor.town, entity='order', entity_id=str(o.id))
 
     # The delivery point is the middle of a town: the buyer probably did not set the exact place (31 Dec 2026).
-    from orders.rough_location import is_rough
-    for o in recent.filter(status__in=('placed', 'accepted', 'preparing', 'ready', 'dispatched')):
-        if is_rough(o):
+    from orders.rough_location import is_rough, middles
+    points = middles()                                       # once, not once per order (31 Dec 2026 speed fix)
+    for o in recent.filter(status__in=('placed', 'accepted', 'preparing', 'ready', 'dispatched')).only(
+            'id', 'order_number', 'delivery_latitude', 'delivery_longitude', 'vendor__town'):
+        if is_rough(o, points):
             add(f'rough_location:{o.id}', kind='rough_location', severity='warning',
                 title=f'Order #{o.order_number}: delivery location not exact',
                 detail='The pin is at the middle of the town. Call the customer and tell the rider the exact place.',

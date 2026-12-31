@@ -91,12 +91,13 @@ def refuse(lat, lng, confirmed=False):
     return None
 
 
-def is_rough(order):
+def is_rough(order, points=None):
+    """`points`: middles() already looked up, when checking many orders at once (admin alerts)."""
     lat, lng = order.delivery_latitude, order.delivery_longitude
     if lat is None or lng is None:
         return True
     try:
-        return any(_meters((lat, lng), p) <= ROUGH_METERS for p in middles())
+        return any(_meters((lat, lng), p) <= ROUGH_METERS for p in (points if points is not None else middles()))
     except Exception:  # noqa: BLE001
         return False
 
