@@ -46,6 +46,15 @@ def find_problems(now=None):
             detail=f'{o.vendor.shop_name}. Assign a partner from the order page.',
             town=o.vendor.town, entity='order', entity_id=str(o.id))
 
+    # The delivery point is the middle of a town: the buyer probably did not set the exact place (31 Dec 2026).
+    from orders.rough_location import is_rough
+    for o in recent.filter(status__in=('placed', 'accepted', 'preparing', 'ready', 'dispatched')):
+        if is_rough(o):
+            add(f'rough_location:{o.id}', kind='rough_location', severity='warning',
+                title=f'Order #{o.order_number}: delivery location not exact',
+                detail='The pin is at the middle of the town. Call the customer and tell the rider the exact place.',
+                town=o.vendor.town, entity='order', entity_id=str(o.id))
+
     # A delivery partner pressed SOS.
     from delivery_partner.assistant import SOS_OPEN
     from delivery_partner.models import PartnerSOS

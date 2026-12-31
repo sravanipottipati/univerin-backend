@@ -242,6 +242,10 @@ class PlaceOrderView(APIView):
                                 status=status.HTTP_400_BAD_REQUEST)
             from decimal import Decimal
             from orders.checkout_pricing import calculate_checkout_total
+            from orders.rough_location import refuse
+            problem = refuse(data.get('delivery_latitude'), data.get('delivery_longitude'), data.get('location_confirmed'))
+            if problem:
+                return Response(problem, status=status.HTTP_400_BAD_REQUEST)
 
             try:
                 pricing = calculate_checkout_total(

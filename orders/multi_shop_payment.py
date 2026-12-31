@@ -162,6 +162,10 @@ def create_multi_payment(request):
         earlier = mine.first()
         if earlier:
             return _same_request(earlier, request_hash)
+        from .rough_location import refuse
+        problem = refuse(data.get('delivery_latitude'), data.get('delivery_longitude'), data.get('location_confirmed'))
+        if problem:
+            return Response(problem, status=400)
         try:
             priced = price_shops(data.get('shops'), data.get('delivery_latitude'), data.get('delivery_longitude'), user)
         except MultiShopError as exc:

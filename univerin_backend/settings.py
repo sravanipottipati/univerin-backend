@@ -354,6 +354,8 @@ RIDER_PAY_FOOD_SHARE_ONLY = os.environ.get('RIDER_PAY_FOOD_SHARE_ONLY', 'False')
 # Founder, 31 Dec 2026: a partner can mark "picked up" only with the restaurant's right pickup code or QR.
 # No "no code" skip and no pickup without a code (old app versions must update).
 PICKUP_CODE_REQUIRED = os.environ.get('PICKUP_CODE_REQUIRED', 'False') == 'True'
+# Founder, 31 Dec 2026: an order whose delivery pin is the middle of a town is refused (orders/rough_location.py).
+ROUGH_LOCATION_BLOCK = os.environ.get('ROUGH_LOCATION_BLOCK', 'False') == 'True'
 # Try the new billing on a few accounts first (e.g. the founder's phone),
 # comma-separated: BILLING_V2_TEST_PHONES=9876543210,9123456780
 BILLING_V2_TEST_PHONES = tuple(p.strip() for p in os.environ.get('BILLING_V2_TEST_PHONES', '').split(',') if p.strip())

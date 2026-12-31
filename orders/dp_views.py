@@ -80,7 +80,7 @@ class DPAvailableOrdersView(APIView):
             'shop_address': offer.order.vendor.address,
             'shop_latitude': offer.order.vendor.latitude,
             'shop_longitude': offer.order.vendor.longitude,
-            'delivery_address': offer.order.delivery_address,
+            'delivery_address': address_for_rider(offer.order),
             'delivery_latitude': offer.order.delivery_latitude,
             'delivery_longitude': offer.order.delivery_longitude,
             'items': [
@@ -544,6 +544,9 @@ class DPMyActiveOrderView(APIView):
         return Response(active_order_json(plan.stops[0]['job'].order, request.user), status=http_status.HTTP_200_OK)
 
 
+from .rough_location import address_for_rider, is_rough   # founder, 31 Dec 2026
+
+
 def active_order_json(order, user):
     return {
         'id': str(order.id),
@@ -552,7 +555,8 @@ def active_order_json(order, user):
         'shop_address': order.vendor.address,
         'shop_latitude': order.vendor.latitude,
         'shop_longitude': order.vendor.longitude,
-        'delivery_address': order.delivery_address,
+        'delivery_address': address_for_rider(order),
+        'location_rough': is_rough(order),
         'delivery_latitude': order.delivery_latitude,
         'delivery_longitude': order.delivery_longitude,
         'customer_name': order.buyer.full_name if order.buyer_id else '',

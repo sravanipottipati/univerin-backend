@@ -218,6 +218,10 @@ def create_razorpay_only(request):
 
     latitude = data.get('delivery_latitude')
     longitude = data.get('delivery_longitude')
+    from .rough_location import refuse
+    problem = refuse(latitude, longitude, data.get('location_confirmed'))          # founder, 31 Dec 2026: no order to the middle of a town
+    if problem:
+        return Response(problem, status=400)
 
     try:
         checkout = calculate_checkout_total(

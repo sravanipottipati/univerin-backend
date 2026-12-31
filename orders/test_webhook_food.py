@@ -75,3 +75,28 @@ class FoodWebhookTests(TestCase):
                                                                'amount': c.amount_paise - 100, 'status': 'captured'}
         self.hook()
         self.assertEqual(Order.objects.count(), 0)
+
+
+@override_settings(DEBUG=False, ROUGH_LOCATION_BLOCK=True, GOOGLE_MAPS_API_KEY='')
+@patch('orders.views.create_notification')
+@patch('orders.payment_views.get_razorpay_client')
+class RoughPinCheckoutTests(TestCase):
+    setUp = FoodWebhookTests.setUp
+
+    def pay(self, lat, lng, **extra):
+        from adminpanel.models import Town
+        from django.core.cache import cache
+        cache.clear()
+        Town.objects.get_or_create(name='Town', defaults={'latitude': 17.3950, 'longitude': 78.4867})
+        return self.client.post('/api/orders/payment/create-razorpay/', {
+            'vendor_id': str(self.vendor.pk), 'delivery_address': 'a', 'delivery_latitude': lat, 'delivery_longitude': lng,
+            'items': [{'product_id': str(self.meal.pk), 'quantity': 1}], **extra}, format='json')
+
+    def test_town_middle_refused_real_pin_and_confirmed_work(self, get_client, _n):
+        get_client.return_value = MagicMock(order=MagicMock(create=MagicMock(side_effect=[{'id': 'order_r1'}, {'id': 'order_r2'}, {'id': 'order_r3'}])))
+        r = self.pay(17.3950, 78.4867)
+        self.assertEqual(r.status_code, 400)
+        self.assertTrue(r.data['location_rough'])
+        self.assertFalse(RazorpayCheckout.objects.exists())
+        self.assertEqual(self.pay(17.3990, 78.4867).status_code, 200)                    # a real house, ~450 m away
+        self.assertEqual(self.pay(17.3950, 78.4867, location_confirmed=True).status_code, 200)
