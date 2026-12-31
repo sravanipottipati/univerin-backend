@@ -9,6 +9,14 @@ from rest_framework import status
 from .models import DeliveryPartner
 
 
+
+def not_approved_text(dp):
+    """Why a partner cannot work now, in plain words (31 Dec 2026: on hold has its own message)."""
+    if dp.status == 'on_hold':
+        why = f': {dp.rejection_reason}' if dp.rejection_reason else ''
+        return f'Your account is on hold{why}. Please contact UNIVERIN support.'
+    return 'Your account is not yet approved'
+
 class DPOnboardingVehicleView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -94,7 +102,7 @@ class DPDutyToggleView(APIView):
             return Response({'error': 'Complete onboarding first'}, status=status.HTTP_400_BAD_REQUEST)
 
         if dp.status != 'approved':
-            return Response({'error': 'Your account is not yet approved'}, status=status.HTTP_403_FORBIDDEN)
+            return Response({'error': not_approved_text(dp)}, status=status.HTTP_403_FORBIDDEN)
 
         from users.play_review_otp import is_restricted_review_account
         if is_restricted_review_account(request.user.phone_number):

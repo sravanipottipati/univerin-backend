@@ -125,6 +125,7 @@ class PartnerDetailView(AdminView):
         data = row(dp)
         data.update({
             'rejection_reason': dp.rejection_reason or '',
+            'missing': dp.missing_for_approval(),        # shown before approving (31 Dec 2026)
             'documents': {
                 'aadhaar_number': mask(dp.aadhaar_number, 4), 'aadhaar': doc(dp.aadhaar_document),
                 'pan_number': mask(dp.pan_number, 4), 'pan': doc(dp.pan_document),
@@ -155,7 +156,7 @@ class PartnerActionView(AdminView):
     permission_classes = [AdminPermission.require('partners.manage')]
 
     def post(self, request, partner_id, action):
-        if action not in ('approve', 'reject', 'set-offline'):
+        if action not in ('approve', 'reject', 'set-offline', 'hold', 'release'):
             return Response({'error': 'Unknown action'}, status=400)
         reason = (request.data.get('reason') or '').strip()
         if len(reason) < 5:
@@ -165,9 +166,27 @@ class PartnerActionView(AdminView):
             if not dp:
                 return Response({'error': 'Not found'}, status=404)
             before = {'state': state(dp)}
-            if action == 'approve':
+            if action == 'hold':
+                # Founder, 31 Dec 2026: stop an approved partner for a while; no orders, cannot go online.
+                if dp.status != 'approved':
+                    return Response({'error': 'Only an approved partner can be put on hold.'}, status=400)
+                if active_order(dp):
+                    return Response({'error': 'This partner is on a delivery. Take the order back first.'}, status=400)
+                dp.status, dp.rejection_reason, dp.is_online = 'on_hold', reason, False
+                fields = ['status', 'rejection_reason', 'is_online']
+            elif action == 'release':
+                if dp.status != 'on_hold':
+                    return Response({'error': 'This partner is not on hold.'}, status=400)
+                dp.status, dp.rejection_reason = 'approved', ''
+                fields = ['status', 'rejection_reason']
+            elif action == 'approve':
                 if dp.status == 'approved':
                     return Response({'error': 'Already approved.'}, status=400)
+                if dp.status == 'on_hold':
+                    return Response({'error': 'This partner is on hold. Use "Lift hold".'}, status=400)
+                missing = dp.missing_for_approval()
+                if missing:
+                    return Response({'error': 'Cannot approve yet. Missing: ' + ', '.join(missing) + '.', 'missing': missing}, status=400)
                 dp.status, dp.rejection_reason = 'approved', ''
                 fields = ['status', 'rejection_reason']
             elif action == 'reject':

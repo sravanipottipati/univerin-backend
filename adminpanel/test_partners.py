@@ -55,12 +55,38 @@ class PartnerTests(TestCase):
 
     def test_approve_and_reject(self):
         c = signed_in('delivery_ops', scope_all=True)
+        r = self.post(c, f'partners/{self.waiting.id}/approve/')                 # 31 Dec 2026: documents are mandatory
+        self.assertEqual(r.status_code, 400)
+        self.assertIn('Selfie', r.data['missing'])
+        self.assertIn('Selfie', c.get(API + f'partners/{self.waiting.id}/').data['missing'])
+        DeliveryPartner.objects.filter(pk=self.waiting.pk).update(
+            aadhaar_document='a/1', driving_licence_document='d/1', selfie_photo='s/1', vehicle_type='bike',
+            vehicle_number='AP04AB1234', payout_method='upi', upi_id='ramu@upi')
         self.assertEqual(self.post(c, f'partners/{self.waiting.id}/approve/').status_code, 200)
         self.waiting.refresh_from_db()
         self.assertEqual(self.waiting.status, 'approved')
         r = self.post(c, f'partners/{self.busy.id}/reject/')
         self.assertEqual(r.status_code, 400)  # on a delivery
         self.assertTrue(AuditLog.objects.filter(action='partner_approve').exists())
+
+    def test_hold_and_release(self):
+        # Founder, 31 Dec 2026: an approved partner can be put on hold and back.
+        c = signed_in('delivery_ops', scope_all=True)
+        self.assertEqual(self.post(c, f'partners/{self.busy.id}/hold/').status_code, 400)       # on a delivery
+        self.assertEqual(self.post(c, f'partners/{self.waiting.id}/hold/').status_code, 400)    # not approved yet
+        self.assertEqual(self.post(c, f'partners/{self.free.id}/hold/', reason='Late deliveries this week').status_code, 200)
+        self.free.refresh_from_db()
+        self.assertEqual((self.free.status, self.free.is_online), ('on_hold', False))
+        self.assertEqual(c.get(API + f'partners/{self.free.id}/').data['state'], 'on_hold')
+        from rest_framework.test import APIClient
+        rider = APIClient(); rider.force_authenticate(self.free.user)
+        r = rider.post('/api/dp/duty/toggle/', {}, format='json')
+        self.assertEqual(r.status_code, 403)
+        self.assertIn('on hold: Late deliveries this week', r.data['error'])
+        self.assertEqual(self.post(c, f'partners/{self.free.id}/release/').status_code, 200)
+        self.free.refresh_from_db()
+        self.assertEqual(self.free.status, 'approved')
+        self.assertTrue(AuditLog.objects.filter(action='partner_hold').exists())
 
     def test_support_cannot_change_partner(self):
         c = signed_in('support', scope_all=True)

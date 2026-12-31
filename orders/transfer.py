@@ -105,7 +105,8 @@ class TakeOverView(APIView):
         if not dp:
             return 'Not a delivery partner account', 403
         if dp.status != 'approved':
-            return 'Your account is not yet approved', 403
+            from delivery_partner.views import not_approved_text
+            return not_approved_text(dp), 403
         if t is None:
             return 'This code is wrong or has expired. Ask the other rider to show it again.', 404
         if t.from_partner_id == request.user.pk:

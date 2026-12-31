@@ -22,6 +22,7 @@ class DeliveryPartner(models.Model):
         ('pending_verification', 'Pending Verification'),
         ('approved',             'Approved'),
         ('rejected',             'Rejected'),
+        ('on_hold',              'On hold'),       # founder, 31 Dec 2026: an approved partner stopped for a while
     )
 
     id   = models.UUIDField(primary_key=True, default=uuid.uuid4, editable=False)
@@ -104,6 +105,14 @@ class DeliveryPartner(models.Model):
             self.aadhaar_document and self.driving_licence_document and
             self.selfie_photo and self.vehicle_type and self.vehicle_number
         )
+
+    def missing_for_approval(self):
+        """What an admin still needs before approving (founder, 31 Dec 2026: documents and selfie are mandatory)."""
+        need = [('Aadhaar card photo', self.aadhaar_document), ('Driving licence photo', self.driving_licence_document),
+                ('Selfie', self.selfie_photo), ('Vehicle type', self.vehicle_type), ('Vehicle number', self.vehicle_number),
+                ('Payout details (bank account or UPI)', (self.payout_method == 'upi' and self.upi_id)
+                 or (self.payout_method == 'bank' and self.bank_account_number and self.bank_ifsc))]
+        return [name for name, have in need if not have]
 
     def submit_for_verification(self):
         if self.status == 'pending_kyc' and self.has_all_documents():

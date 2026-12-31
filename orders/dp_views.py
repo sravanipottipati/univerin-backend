@@ -146,8 +146,9 @@ class DPOrderAcceptView(APIView):
                 )
 
             if dp.status != 'approved':
+                from delivery_partner.views import not_approved_text
                 return Response(
-                    {'error': 'Your account is not yet approved'},
+                    {'error': not_approved_text(dp)},
                     status=http_status.HTTP_403_FORBIDDEN
                 )
 
