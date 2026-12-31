@@ -31,7 +31,31 @@ def active_config(at=None):
             .first())
 
 
+def far_bands():
+    """The 6-10 km bands, when DELIVERY_UP_TO_10KM is on; else none."""
+    from django.conf import settings
+    if not getattr(settings, 'DELIVERY_UP_TO_10KM', False):
+        return ()
+    return ((Decimal('8'), Decimal(str(settings.DELIVERY_FEE_8KM))),
+            (Decimal('10'), Decimal(str(settings.DELIVERY_FEE_10KM))))
+
+
+def with_far_bands(rules):
+    """Add the 8 and 10 km bands after the last band (only bands beyond it)."""
+    from dataclasses import replace
+    extra = far_bands()
+    if not extra:
+        return rules
+    last = max(limit for limit, _ in rules.delivery_bands)
+    more = tuple(b for b in extra if b[0] > last)
+    return replace(rules, delivery_bands=tuple(rules.delivery_bands) + more) if more else rules
+
+
 def rules_from_config(config):
+    return with_far_bands(_rules_from_config(config))
+
+
+def _rules_from_config(config):
     from django.conf import settings
     pays = getattr(settings, 'FREE_DELIVERY_RIDER_PAY_ENABLED', False)
     only = getattr(settings, 'RIDER_PAY_FOOD_SHARE_ONLY', False)

@@ -30,8 +30,11 @@ def calculate_delivery_fee(vendor, latitude, longitude, subtotal):
         float(vendor.latitude), float(vendor.longitude)
     )))
 
-    if distance > MAX_DELIVERY_DISTANCE_KM:
-        raise ValueError("Delivery address is outside the 6 km service area.")
+    from django.conf import settings
+    far = getattr(settings, 'DELIVERY_UP_TO_10KM', False)      # founder, 31 Dec 2026
+    limit = Decimal("10.0") if far else MAX_DELIVERY_DISTANCE_KM
+    if distance > limit:
+        raise ValueError(f"Delivery address is outside the {limit.normalize()} km service area.")
 
     minimum_order = vendor.min_order if vendor.min_order is not None else Decimal("100")
 
@@ -42,7 +45,11 @@ def calculate_delivery_fee(vendor, latitude, longitude, subtotal):
         return Decimal("25.00")
     if distance <= Decimal("4.0"):
         return Decimal("35.00")
-    return Decimal("45.00")
+    if distance <= Decimal("6.0"):
+        return Decimal("45.00")
+    if distance <= Decimal("8.0"):
+        return Decimal(str(settings.DELIVERY_FEE_8KM)).quantize(Decimal("0.01"))
+    return Decimal(str(settings.DELIVERY_FEE_10KM)).quantize(Decimal("0.01"))
 
 
 def calculate_product_subtotal(vendor, items):

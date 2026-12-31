@@ -441,3 +441,9 @@ MULTI_DELIVERY_SAME_ROUTE_FIRST = os.environ.get('MULTI_DELIVERY_SAME_ROUTE_FIRS
 # Founder, 28 Dec 2026: orders with food below this go to a partner on the same route first (batch orders). 0 = never.
 from decimal import Decimal as _D
 MULTI_DELIVERY_SMALL_ORDER_BELOW = _D(os.environ.get('MULTI_DELIVERY_SMALL_ORDER_BELOW', '350'))
+
+# Delivery up to 10 km (founder, 31 Dec 2026): 6-8 km Rs 70, 8-10 km Rs 90, and every shop is seen
+# up to 10 km away. Off until DELIVERY_UP_TO_10KM=True in Railway. Rider pay is unchanged.
+DELIVERY_UP_TO_10KM = os.environ.get('DELIVERY_UP_TO_10KM', 'False') == 'True'
+DELIVERY_FEE_8KM = os.environ.get('DELIVERY_FEE_8KM', '70')
+DELIVERY_FEE_10KM = os.environ.get('DELIVERY_FEE_10KM', '90')

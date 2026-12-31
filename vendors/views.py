@@ -1,5 +1,6 @@
 import json
 from django.db.models import Q, prefetch_related_objects
+from django.conf import settings
 
 def auto_geocode(address, town):
     """Convert address to GPS coordinates using Google Geocoding API"""
@@ -123,6 +124,7 @@ class NearbyShopsView(APIView):
                     return round(R * 2 * math.atan2(math.sqrt(a), math.sqrt(1-a)), 1)
 
                 filtered = []
+                far_on = getattr(settings, 'DELIVERY_UP_TO_10KM', False)
                 for s in shops:
                     dist = get_distance(s)
 
@@ -131,6 +133,8 @@ class NearbyShopsView(APIView):
 
                     # Condition 2 — Buyer within vendor's delivery radius
                     vendor_delivery_radius = s.delivery_radius if s.delivery_radius is not None else 5.0
+                    if far_on:      # founder, 31 Dec 2026: every shop is seen up to 10 km away
+                        vendor_delivery_radius = max(vendor_delivery_radius, 10.0)
                     within_vendor_radius   = dist <= vendor_delivery_radius
 
                     # Show shop if within BOTH buyer radius AND vendor delivery radius
