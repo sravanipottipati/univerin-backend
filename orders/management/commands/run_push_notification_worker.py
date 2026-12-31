@@ -122,8 +122,9 @@ def process_job(job_id):
         "channelId": "new-orders" if order_alert else "default",
         "data": job.payload or {},
     }
-    if order_alert:
-        payload["priority"] = "high"
+    # 31 Dec 2026: every notification is sent high priority. Many phones (Xiaomi, Realme, Oppo, Vivo) delay
+    # or silence normal-priority ones when the phone is idle, so some sellers heard nothing.
+    payload["priority"] = "high"
 
     # Confirm ownership before making the external Expo request.
     # A recovered job may already belong to a newer worker.
