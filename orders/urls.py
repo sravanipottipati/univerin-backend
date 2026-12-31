@@ -19,6 +19,8 @@ from .views import (ClearNotificationsView,submit_return, PlaceOrderView, BuyerO
 from .views import BuyerDeliveryTrackingView
 from .pulse import VendorPulseView
 
+from .on_the_way import OnTheWayView
+
 urlpatterns = [
     path('<uuid:order_id>/tracking/', BuyerDeliveryTrackingView.as_view(), name='buyer-delivery-tracking'),
     # ─── ORDERS ───────────────────────────────────────────────────────────────
@@ -31,6 +33,7 @@ urlpatterns = [
     path('again/',                               OrderAgainView.as_view(),           name='order-again'),
     path('again/<uuid:order_id>/lines/', OrderAgainLinesView.as_view(), name='order-again-lines'),
     path('again/<uuid:order_id>/',               OrderAgainAddView.as_view(),        name='order-again-add'),
+    path('on-the-way/', OnTheWayView.as_view(), name='on-the-way'),   # 31 Dec 2026
     path('mine/',                                BuyerOrdersView.as_view(),          name='buyer-orders'),
     path('vendor/',                              VendorOrdersView.as_view(),         name='vendor-orders'),
     path('vendor/pulse/',                        VendorPulseView.as_view(),          name='vendor-orders-pulse'),

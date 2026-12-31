@@ -390,12 +390,16 @@ class DPOrderStatusUpdateView(APIView):
             if new_status == 'picked_up':
                 from django.conf import settings as conf_settings
                 from .pickup import PickupError, check
+                needed = order.vendor.pickup_code_required or getattr(conf_settings, 'PICKUP_CODE_REQUIRED', False)
                 if 'pickup_code' in request.data:
                     try:
                         order.pickup_check = check(order, request.data.get('pickup_code'))
                     except PickupError as exc:
-                        return Response(exc.body, status=http_status.HTTP_400_BAD_REQUEST)
-                elif getattr(conf_settings, 'PICKUP_CODE_REQUIRED', False):
+                        # The shop needs no code (31 Dec 2026): anything typed is fine, but another order's packet is not.
+                        if needed or exc.body.get('pickup_error') == 'wrong_order':
+                            return Response(exc.body, status=http_status.HTTP_400_BAD_REQUEST)
+                        order.pickup_check = 'none'
+                elif needed:
                     return Response({'error': "Ask the restaurant for this order's 4-digit pickup code. It is on the receipt "
                                               "and on the order in the restaurant's app.", 'pickup_error': 'code_needed'},
                                     status=http_status.HTTP_400_BAD_REQUEST)
@@ -558,6 +562,7 @@ def active_order_json(order, user):
         'shop_longitude': order.vendor.longitude,
         'delivery_address': address_for_rider(order),
         'location_rough': is_rough(order),
+        'pickup_code_required': bool(order.vendor.pickup_code_required),
         'delivery_latitude': order.delivery_latitude,
         'delivery_longitude': order.delivery_longitude,
         'customer_name': order.buyer.full_name if order.buyer_id else '',

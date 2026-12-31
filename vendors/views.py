@@ -266,6 +266,8 @@ class MyShopView(APIView):
         bank_changed = any(bank_before) and tuple((getattr(vendor, f) or '') for f in bank_fields) != bank_before
         # Delivery time in minutes. (The old app sends 'delivery_time' text that was never
         # saved and always reads "30 mins", so it is ignored on purpose.)
+        if 'pickup_code_required' in request.data:          # 31 Dec 2026: the restaurant chooses
+            vendor.pickup_code_required = request.data['pickup_code_required'] in (True, 'true', '1', 1)
         if 'estimated_delivery_time' in request.data:
             try:
                 minutes = int(request.data['estimated_delivery_time'])

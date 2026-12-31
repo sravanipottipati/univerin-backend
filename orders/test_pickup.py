@@ -17,6 +17,8 @@ class PickupTests(TestCase):
         Order.objects.filter(pk=self.order.pk).update(dp_status='arrived_at_shop', status='preparing', delivery_otp=None)
         self.other = Order.objects.create(order_number='UNI-OTP-002', buyer=self.buyer, vendor=self.order.vendor,
                                           status='preparing', total_amount=1, delivery_address='x')
+        # These tests are for a restaurant that asks for the code (31 Dec 2026: each restaurant chooses).
+        type(self.order.vendor).objects.filter(pk=self.order.vendor_id).update(pickup_code_required=True)
 
     def client_for(self, user):
         c = APIClient()
@@ -40,6 +42,7 @@ class PickupTests(TestCase):
         self.assertEqual((self.order.dp_status, self.order.pickup_check), ('picked_up', 'scan'))
 
     def test_typed_code_no_code_and_older_apps(self):
+        type(self.order.vendor).objects.filter(pk=self.order.vendor_id).update(pickup_code_required=False)   # a no-code shop
         for body, saved in (({'pickup_code': pickup_code(self.order)}, 'code'), ({'no_pickup_code': True}, 'none'), ({}, '')):
             Order.objects.filter(pk=self.order.pk).update(dp_status='arrived_at_shop', pickup_check='')
             self.assertEqual(self.pick(**body).status_code, 200)
@@ -55,6 +58,16 @@ class PickupTests(TestCase):
             self.assertEqual(self.pick(no_pickup_code=True).data['pickup_error'], 'code_needed')
             self.assertEqual(self.pick(pickup_code=pickup_code(self.order)).status_code, 200)
             self.assertEqual((self.order.dp_status, self.order.pickup_check), ('picked_up', 'code'))
+
+    def test_default_shop_needs_no_code(self):
+        # Founder, 31 Dec 2026: by default no code; anything typed works, the wrong packet's QR does not.
+        type(self.order.vendor).objects.filter(pk=self.order.vendor_id).update(pickup_code_required=False)
+        r = self.pick(pickup_code=pickup_json(self.other)['pickup_qr'])
+        self.assertEqual((r.status_code, r.data['pickup_error']), (400, 'wrong_order'))
+        self.assertEqual(self.pick(pickup_code='0000').status_code, 200)
+        self.assertEqual((self.order.dp_status, self.order.pickup_check), ('picked_up', 'none'))
+        Order.objects.filter(pk=self.order.pk).update(dp_status='arrived_at_shop', pickup_check='')
+        self.assertEqual(self.pick(no_pickup_code=True).status_code, 200)
 
     def test_guessing_is_stopped(self):
         wrong = f'{(int(pickup_code(self.order)) + 1) % 10000:04d}'

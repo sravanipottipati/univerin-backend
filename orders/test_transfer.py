@@ -67,6 +67,16 @@ class TransferTests(TestCase):
             self.api(self.b).get('/api/dp/transfer/?code=123456')
         self.assertEqual(self.api(self.b).get('/api/dp/transfer/?code=123456').status_code, 429)
 
+    def test_right_code_tries_do_not_count(self):
+        # 31 Dec 2026: looking up and taking a right code used to count as two tries.
+        from django.core.cache import cache
+        cache.clear()
+        for _ in range(12):
+            self.api(self.b).get('/api/dp/transfer/?code=12')        # not even 6 digits: counts as wrong
+        cache.clear()
+        from orders.transfer import too_many_tries
+        self.assertFalse(too_many_tries(self.b))
+
 
 class OfferRulesTests(TestCase):
     """Founder, 24 Dec 2026: 20 seconds to accept, no declining."""

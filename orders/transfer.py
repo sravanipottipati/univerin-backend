@@ -81,11 +81,18 @@ class OrderTransferView(APIView):
         return Response({'ok': True, 'cancelled': n})
 
 
+def _tries_key(user):
+    return f'transfer-tries:{user.pk}:{timezone.now():%Y%m%d%H}'
+
+
 def too_many_tries(user):
-    key = f'transfer-tries:{user.pk}:{timezone.now():%Y%m%d%H}'
-    n = cache.get(key, 0) + 1
-    cache.set(key, n, 3700)
-    return n > TRIES_AN_HOUR
+    """31 Dec 2026: only WRONG codes count (looking up and taking a right code used to count twice)."""
+    return cache.get(_tries_key(user), 0) >= TRIES_AN_HOUR
+
+
+def wrong_try(user):
+    key = _tries_key(user)
+    cache.set(key, cache.get(key, 0) + 1, 3700)
 
 
 def find(code, now):
@@ -123,6 +130,8 @@ class TakeOverView(APIView):
         if too_many_tries(request.user):
             return Response({'error': 'Too many tries. Please wait a while.'}, status=429)
         t = find(request.query_params.get('code'), timezone.now())
+        if t is None:
+            wrong_try(request.user)
         problem = self.check(request, t)
         if problem:
             return Response({'error': problem[0]}, status=problem[1])
@@ -138,6 +147,8 @@ class TakeOverView(APIView):
         now = timezone.now()
         with transaction.atomic():
             t = find(request.data.get('code'), now)
+            if t is None:
+                wrong_try(request.user)
             t = t and OrderTransfer.objects.select_for_update().filter(pk=t.pk, status='open').first()
             problem = self.check(request, t)
             if problem:

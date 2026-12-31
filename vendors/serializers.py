@@ -137,6 +137,7 @@ class VendorOwnerSerializer(VendorSerializer):
             'pan', 'bank_account_name', 'bank_account_number',
             'bank_ifsc_code', 'bank_name', 'fssai_certificate',
             'open_now', 'extra_categories', 'state', 'owner_name',
+            'pickup_code_required',          # the restaurant chooses (31 Dec 2026)
         ]
 
     owner_name = serializers.CharField(source='user.full_name', read_only=True)

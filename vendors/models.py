@@ -74,6 +74,9 @@ class Vendor(models.Model):
     rating                  = models.FloatField(default=0.0)
     total_reviews           = models.IntegerField(default=0)
     is_open                 = models.BooleanField(default=True)
+    # Founder, 31 Dec 2026: the restaurant chooses whether the delivery partner must give the pickup code.
+    # Off for everyone at first (busy kitchens, no receipt printer).
+    pickup_code_required    = models.BooleanField(default=False)
     is_visible              = models.BooleanField(default=True)
     status                  = models.CharField(max_length=10, choices=STATUS_CHOICES, default='approved')
     created_at              = models.DateTimeField(auto_now_add=True)
