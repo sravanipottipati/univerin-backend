@@ -5,6 +5,9 @@ from django.core.cache import caches
 from django.db import connection
 from django.test import TestCase, override_settings
 from django.test.utils import CaptureQueriesContext
+from django.conf import settings as dj
+
+MEMORY = {**dj.CACHES, 'menus': {'BACKEND': 'django.core.cache.backends.locmem.LocMemCache', 'LOCATION': 'test-menus'}}
 from rest_framework.test import APIRequestFactory
 
 from users.models import User
@@ -14,7 +17,7 @@ from vendors.serializers import VendorSerializer
 URL = '/api/vendors/nearby/?lat=14.19&lng=79.16&town=Rajampet'
 
 
-@override_settings(DEBUG=False)
+@override_settings(DEBUG=False, CACHES=MEMORY)
 class MenuCacheTests(TestCase):
     def setUp(self):
         caches['menus'].clear()
@@ -66,3 +69,27 @@ class MenuCacheTests(TestCase):
             self.assertEqual(r['tags'], ['Meals'])
             self.assertEqual({k: v for k, v in full[r['id']].items() if k != 'products'},
                              {k: v for k, v in r.items() if k not in ('has_veg', 'pure_veg', 'tags', 'dish_count')})
+
+
+@override_settings(DEBUG=False, CACHES=MEMORY)
+class SearchCacheTests(TestCase):
+    def setUp(self):
+        caches['menus'].clear()
+        u = User.objects.create(full_name='O', phone_number='9100060001', user_type='vendor')
+        self.owner = u
+        self.v = Vendor.objects.create(user=u, shop_name='Biryani House', category='restaurant', phone_number='9', address='x',
+                                       town='Rajampet', status='approved', latitude=14.19, longitude=79.16, is_open=True, is_visible=True)
+        Product.objects.create(vendor=self.v, name='Chicken Biryani', price=D('180'), gst_percentage=D('5'), category='Biryani')
+
+    def test_same_answer_kept_ready_and_sellers_fresh(self):
+        url = '/api/vendors/search/?q=biryani&town=Rajampet'
+        first = self.client.get(url).json()
+        with CaptureQueriesContext(connection) as q:
+            again = self.client.get(url).json()
+        self.assertEqual(first, again)
+        self.assertLess(len(q), 4)
+        from rest_framework.test import APIClient
+        c = APIClient(); c.force_authenticate(self.owner)
+        with CaptureQueriesContext(connection) as q2:
+            self.assertEqual(c.get(url).status_code, 200)
+        self.assertGreater(len(q2), 3)                      # a seller's search is built fresh

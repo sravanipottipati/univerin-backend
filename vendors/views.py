@@ -396,7 +396,36 @@ class EditProductView(APIView):
 class SearchView(APIView):
     permission_classes = [AllowAny]
 
+    # Launch speed (31 Dec 2026): the same search gives every buyer the same answer, so it is kept ready for
+    # SEARCH_SECONDS. Sellers always get a fresh answer (they can see their own shop's prices).
+    SEARCH_SECONDS = 60
+
     def get(self, request):
+        import hashlib
+        from django.core.cache import caches
+        from billing.config import billing_v2_enabled
+        from .smart_search import enabled_for
+        user = request.user
+        key = None
+        if getattr(user, 'user_type', '') != 'vendor':
+            raw = '&'.join(f'{k}={v}' for k, v in sorted(request.query_params.items()))
+            raw = f'{raw}|{billing_v2_enabled(user if getattr(user, "is_authenticated", False) else None)}|{enabled_for(user)}'
+            key = 'search:' + hashlib.md5(raw.lower().encode()).hexdigest()
+            try:
+                hit = caches['menus'].get(key)
+            except Exception:  # noqa: BLE001
+                hit = None
+            if hit is not None:
+                return Response(hit)
+        r = self._search(request)
+        if key and getattr(r, 'status_code', 500) == 200:
+            try:
+                caches['menus'].set(key, r.data, self.SEARCH_SECONDS)
+            except Exception:  # noqa: BLE001
+                pass
+        return r
+
+    def _search(self, request):
         q         = request.query_params.get('q', '').strip()
         town      = request.query_params.get('town', '').strip()
         min_price = request.query_params.get('min_price', None)
