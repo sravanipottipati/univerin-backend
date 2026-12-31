@@ -521,6 +521,21 @@ class UploadProfilePhotoView(APIView):
 
 # ─── ADDRESS VIEWS ────────────────────────────────────────────────────────────
 
+def _point(data):
+    """({latitude, longitude, location_source, location_saved_at} or {}, error). The buyer picked it on the map."""
+    lat, lng = data.get('latitude'), data.get('longitude')
+    if lat in (None, '') and lng in (None, ''):
+        return {}, None
+    try:
+        lat, lng = float(lat), float(lng)
+    except (TypeError, ValueError):
+        return {}, 'This location is not valid.'
+    if not (-90 <= lat <= 90 and -180 <= lng <= 180):
+        return {}, 'This location is not valid.'
+    from django.utils import timezone
+    return {'latitude': lat, 'longitude': lng, 'location_source': 'map', 'location_saved_at': timezone.now()}, None
+
+
 class AddressListView(APIView):
     permission_classes = [IsAuthenticated]
 
@@ -533,6 +548,10 @@ class AddressListView(APIView):
             'town':         a.town,
             'pincode':      a.pincode or '',
             'is_default':   a.is_default,
+            # The exact point (31 Dec 2026): the app uses it instead of looking the text up again.
+            'latitude':     a.latitude,
+            'longitude':    a.longitude,
+            'location_source': a.location_source,
         } for a in addresses]
         return Response(data)
 
@@ -550,6 +569,9 @@ class AddressListView(APIView):
 
         if not Address.objects.filter(user=request.user).exists():
             is_default = True
+        point, problem = _point(request.data)
+        if problem:
+            return Response({'error': problem}, status=400)
 
         address = Address.objects.create(
             user=request.user,
@@ -558,6 +580,7 @@ class AddressListView(APIView):
             town=town,
             pincode=pincode,
             is_default=is_default,
+            **point,
         )
         return Response({
             'message': 'Address added successfully',
@@ -568,6 +591,9 @@ class AddressListView(APIView):
                 'town':         address.town,
                 'pincode':      address.pincode or '',
                 'is_default':   address.is_default,
+                'latitude':     address.latitude,
+                'longitude':    address.longitude,
+                'location_source': address.location_source,
             }
         }, status=201)
 
@@ -586,6 +612,11 @@ class AddressDetailView(APIView):
         address.town         = request.data.get('town', address.town)
         address.pincode      = request.data.get('pincode', address.pincode)
         address.is_default   = request.data.get('is_default', address.is_default)
+        point, problem = _point(request.data)
+        if problem:
+            return Response({'error': problem}, status=400)
+        for k, v in point.items():
+            setattr(address, k, v)
         address.save()
         return Response({'message': 'Address updated successfully'})
 

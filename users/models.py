@@ -75,6 +75,12 @@ class Address(models.Model):
     pincode      = models.CharField(max_length=10, blank=True, null=True)
     is_default   = models.BooleanField(default=False)
     created_at   = models.DateTimeField(auto_now_add=True)
+    # The exact point (founder, 31 Dec 2026): picking a saved address must not look the text up again, because
+    # in small towns that gives the middle of the town. 'rider' = a delivery partner saved it at the door.
+    latitude        = models.FloatField(null=True, blank=True)
+    longitude       = models.FloatField(null=True, blank=True)
+    location_source = models.CharField(max_length=10, blank=True, default='')   # '', 'map', 'rider'
+    location_saved_at = models.DateTimeField(null=True, blank=True)
 
     def save(self, *args, **kwargs):
         if self.is_default:

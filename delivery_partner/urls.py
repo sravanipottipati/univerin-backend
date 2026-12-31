@@ -5,6 +5,7 @@ from orders import dp_views as order_dp_views, partner_help
 
 from billing.statement import PartnerStatementView
 from orders.transfer import OrderTransferView, TakeOverView
+from orders.exact_location import DPExactLocationView
 from deposits import views as deposit_views
 
 urlpatterns = [
@@ -41,4 +42,5 @@ urlpatterns = [
     path("dp/orders/<uuid:order_id>/problem/",          partner_help.DPProblemView.as_view()),
     path("dp/orders/<uuid:order_id>/message/",          partner_help.DPMessageView.as_view()),
     path("dp/orders/<uuid:order_id>/verify-delivery-otp/", order_dp_views.DPVerifyDeliveryOTPView.as_view()),
+    path("dp/orders/<uuid:order_id>/exact-location/",   DPExactLocationView.as_view()),
 ]
