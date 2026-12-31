@@ -51,8 +51,20 @@ def with_far_bands(rules):
     return replace(rules, delivery_bands=tuple(rules.delivery_bands) + more) if more else rules
 
 
+def with_smart_delivery(rules):
+    """Founder's delivery rules (31 Dec 2026), when SMART_DELIVERY_FEES is on."""
+    from dataclasses import replace
+    from django.conf import settings
+    if not getattr(settings, 'SMART_DELIVERY_FEES', False):
+        return rules
+    d = lambda name: Decimal(str(getattr(settings, name)))
+    return replace(rules, smart_delivery=True, mov=d('SMART_FREE_FROM'), per_km_fee=d('SMART_PER_KM_FEE'),
+                   free_from_8km=d('SMART_FREE_FROM_8KM'), free_from_10km=d('SMART_FREE_FROM_10KM'),
+                   partner_minimum=d('SMART_PARTNER_MINIMUM'))
+
+
 def rules_from_config(config):
-    return with_far_bands(_rules_from_config(config))
+    return with_smart_delivery(with_far_bands(_rules_from_config(config)))
 
 
 def _rules_from_config(config):

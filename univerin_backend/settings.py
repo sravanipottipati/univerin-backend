@@ -447,3 +447,11 @@ MULTI_DELIVERY_SMALL_ORDER_BELOW = _D(os.environ.get('MULTI_DELIVERY_SMALL_ORDER
 DELIVERY_UP_TO_10KM = os.environ.get('DELIVERY_UP_TO_10KM', 'False') == 'True'
 DELIVERY_FEE_8KM = os.environ.get('DELIVERY_FEE_8KM', '70')
 DELIVERY_FEE_10KM = os.environ.get('DELIVERY_FEE_10KM', '90')
+
+# Smart delivery fees (founder, 31 Dec 2026). Needs the new billing. Off until SMART_DELIVERY_FEES=True.
+SMART_DELIVERY_FEES = os.environ.get('SMART_DELIVERY_FEES', 'False') == 'True'
+SMART_FREE_FROM = os.environ.get('SMART_FREE_FROM', '199')          # up to 6 km: free delivery from this food value
+SMART_PER_KM_FEE = os.environ.get('SMART_PER_KM_FEE', '10')         # up to 6 km below that: Rs a km
+SMART_FREE_FROM_8KM = os.environ.get('SMART_FREE_FROM_8KM', '499')
+SMART_FREE_FROM_10KM = os.environ.get('SMART_FREE_FROM_10KM', '799')
+SMART_PARTNER_MINIMUM = os.environ.get('SMART_PARTNER_MINIMUM', '25')

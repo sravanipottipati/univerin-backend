@@ -84,6 +84,15 @@ class PricingRules:
     univerin_pays_free_delivery: bool = False
     # Switch RIDER_PAY_FOOD_SHARE_ONLY: the partner gets only the food share; a delivery fee the buyer pays stays with UNIVERIN.
     rider_food_share_only: bool = False
+    # Founder, 31 Dec 2026 (switch SMART_DELIVERY_FEES): up to 6 km free from the MOV (Rs 199), else
+    # Rs 10 a km; 6-8 km free from Rs 499, else the band fee; 8-10 km free from Rs 799, else the band fee.
+    # The partner gets the food share plus the fee the buyer paid, at least Rs 25 (UNIVERIN adds the rest).
+    smart_delivery: bool = False
+    near_km: Decimal = Decimal('6')
+    per_km_fee: Decimal = Decimal('10')
+    free_from_8km: Decimal = Decimal('499')
+    free_from_10km: Decimal = Decimal('799')
+    partner_minimum: Decimal = Decimal('25')
 
 
 def buyer_unit_price(seller_price, rules: 'PricingRules') -> Decimal:
@@ -165,6 +174,36 @@ def delivery_band(distance_km, rules: PricingRules) -> Tuple[Decimal, Decimal]:
         f'Delivery is not available beyond {rules.delivery_bands[-1][0]} km.')
 
 
+def delivery_terms(food_value, distance_km, band_limit, band_fee, rules: PricingRules):
+    """(free delivery?, fee the buyer pays) for this food value and distance."""
+    if not rules.smart_delivery:
+        free = food_value >= rules.mov
+        return free, (ZERO if free else band_fee)
+    distance = Decimal(str(distance_km))
+    if band_limit <= rules.near_km:
+        free_from, fee = rules.mov, money(distance * Decimal(rules.per_km_fee))
+    elif band_limit <= Decimal('8'):
+        free_from, fee = Decimal(rules.free_from_8km), band_fee
+    else:
+        free_from, fee = Decimal(rules.free_from_10km), band_fee
+    free = food_value >= free_from
+    return free, (ZERO if free else fee)
+
+
+def partner_terms(share, customer_delivery_fee, band_fee, free_delivery, rules: PricingRules):
+    """(partner pay, UNIVERIN's top-up to the partner, delivery fee UNIVERIN keeps)."""
+    if rules.smart_delivery:
+        pay = share + customer_delivery_fee
+        top_up = max(ZERO, money(rules.partner_minimum) - pay)
+        return pay + top_up, top_up, ZERO
+    pay = share + customer_delivery_fee
+    rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
+    pay += rider_support
+    if rules.rider_food_share_only:
+        return share, ZERO, customer_delivery_fee
+    return pay, rider_support, ZERO
+
+
 def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] = None,
               discounts: Optional[Discounts] = None) -> Breakdown:
     """Work out every rupee of one order. Item prices are the restaurant's own prices."""
@@ -202,8 +241,7 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
 
     band_limit, band_fee = delivery_band(distance_km, rules)
     # MOV is checked on food value excluding GST, before discounts.
-    free_delivery = food_value >= rules.mov
-    customer_delivery_fee = ZERO if free_delivery else band_fee
+    free_delivery, customer_delivery_fee = delivery_terms(food_value, distance_km, band_limit, band_fee, rules)
 
     if rules.delivery_value_method == DELIVERY_VALUE_FEE_ONLY:
         delivery_taxable = customer_delivery_fee
@@ -217,21 +255,17 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
     customer_total = (food_taxable + restaurant_gst + customer_delivery_fee
                       + delivery_gst + platform_fee + platform_gst - univerin_discount)
 
-    partner_compensation = contribution + customer_delivery_fee
-    rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
-    partner_compensation += rider_support
-    fee_kept = ZERO
-    if rules.rider_food_share_only:
-        partner_compensation, rider_support, fee_kept = contribution, ZERO, customer_delivery_fee
+    partner_compensation, rider_support, fee_kept = partner_terms(
+        contribution, customer_delivery_fee, band_fee, free_delivery, rules)
     restaurant_tds = pct(food_taxable, rules.tds_rate)
     restaurant_settlement = (food_taxable - commission - commission_gst
                              - contribution - restaurant_tds)
     univerin_revenue = commission + platform_fee - univerin_discount - rider_support + fee_kept
     gst_liability = restaurant_gst + commission_gst + delivery_gst + platform_gst
 
-    notes = []
+    notes = ['Smart delivery fees (founder, 31 Dec 2026).'] if rules.smart_delivery else []
     if rider_support:
-        notes.append(f'UNIVERIN pays the partner the delivery fee of {rider_support} (free delivery launch offer).')
+        notes.append(f'UNIVERIN adds {rider_support} to the partner pay.')
     if free_delivery:
         notes.append('Free delivery for the customer; the restaurant contribution still pays the partner.')
 
@@ -300,8 +334,8 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
     restaurant_gst = pct(gst_base, rules.restaurant_gst_rate)
 
     band_limit, band_fee = delivery_band(distance_km, rules)
-    free_delivery = buyer_value >= rules.mov                    # MOV on the price the buyer sees
-    customer_delivery_fee = ZERO if free_delivery else band_fee
+    # MOV on the price the buyer sees
+    free_delivery, customer_delivery_fee = delivery_terms(buyer_value, distance_km, band_limit, band_fee, rules)
     if rules.modela_delivery_value_method == DELIVERY_VALUE_FEE_ONLY:
         delivery_taxable = customer_delivery_fee
     else:
@@ -313,20 +347,18 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
     customer_total = (food_taxable + restaurant_gst + customer_delivery_fee
                       + delivery_gst + platform_fee + platform_gst - univerin_discount)
 
-    partner_compensation = allocation + customer_delivery_fee
-    rider_support = band_fee if (free_delivery and rules.univerin_pays_free_delivery) else ZERO
-    partner_compensation += rider_support
-    fee_kept = ZERO
-    if rules.rider_food_share_only:
-        partner_compensation, rider_support, fee_kept = allocation, ZERO, customer_delivery_fee
+    partner_compensation, rider_support, fee_kept = partner_terms(
+        allocation, customer_delivery_fee, band_fee, free_delivery, rules)
     restaurant_tds = pct(seller_value - restaurant_discount, rules.tds_rate)
     restaurant_settlement = seller_value - restaurant_discount - restaurant_tds   # no commission, no delivery deduction
     univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount - rider_support + fee_kept
     gst_liability = restaurant_gst + delivery_gst + platform_gst + margin_gst
 
     notes = ['Model A: restaurant is paid its own price; the delivery allocation is funded by UNIVERIN from its margin.']
+    if rules.smart_delivery:
+        notes.append('Smart delivery fees (founder, 31 Dec 2026).')
     if rider_support:
-        notes.append(f'UNIVERIN pays the partner the delivery fee of {rider_support} (free delivery launch offer).')
+        notes.append(f'UNIVERIN adds {rider_support} to the partner pay.')
     if free_delivery:
         notes.append('Free delivery for the customer; the UNIVERIN delivery allocation still pays the partner.')
 
