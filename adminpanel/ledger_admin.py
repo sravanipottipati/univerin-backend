@@ -9,8 +9,20 @@ from rest_framework.response import Response
 from ledger.models import Account, JournalLine
 from ledger.engine import P
 
+from rest_framework.permissions import BasePermission
+
 from .auth import AdminPermission
 from .views import AdminView
+
+
+class CompanyBooks(BasePermission):
+    """Phase 6 (1 Jan 2027): the company's books are for admins who see every town and may see money.
+    A Town or Regional Admin limited to some towns does not see other towns' money here."""
+    message = 'Only admins who see all towns can open the company books.'
+
+    def has_permission(self, request, view):
+        u = request.user
+        return bool(getattr(u, 'is_authenticated', False) and getattr(u, 'scope_all', False) and u.can('finance.view'))
 
 D0 = Decimal('0.00')
 
@@ -23,7 +35,7 @@ def day(value, default):
 
 
 class TrialBalanceView(AdminView):
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         to = day(request.query_params.get('to'), date.today())
@@ -47,7 +59,7 @@ class TrialBalanceView(AdminView):
 
 class PartyStatementView(AdminView):
     """Restaurant (payable 2100) or rider (payable 2200, cash with rider 1210): what we owe them, line by line."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         kind = request.query_params.get('type')
@@ -76,7 +88,7 @@ class PartyStatementView(AdminView):
 
 class PartiesView(AdminView):
     """Names to pick from for a statement."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         kind = request.query_params.get('type')
@@ -124,7 +136,7 @@ def month_range(value):
 
 class GstReportView(AdminView):
     """Output GST by kind and section, input GST from the ledger, and what is payable (document 8 and 16)."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         start, end = month_range(request.query_params.get('month'))
@@ -164,7 +176,7 @@ class GstReportView(AdminView):
 
 class TaxPeriodView(AdminView):
     """Lock a month once its GST is filed (Super Admin). Later entries go to the next open month."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def post(self, request):
         if request.user.role.key != 'super_admin':
@@ -183,7 +195,7 @@ class TaxPeriodView(AdminView):
 
 # ── Phase 3: Razorpay and bank reconciliation (1 Jan 2027) ──────────────────
 class GatewayReconView(AdminView):
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         from django.conf import settings as dj
@@ -220,7 +232,7 @@ class GatewayReconView(AdminView):
 # ── Phase 4: discounts, offers budgets and expenses (1 Jan 2027) ────────────
 class DiscountReportView(AdminView):
     """Who paid for every discount, by coupon or offer (document 7 and reports 7-9), and UNIVERIN offer budgets."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         from billing.models import OrderPricingBreakdown
@@ -261,7 +273,7 @@ def expense_json(e, me):
 
 
 class ExpensesView(AdminView):
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         from ledger.models import Expense
@@ -302,7 +314,7 @@ class ExpensesView(AdminView):
 
 
 class ExpenseActionView(AdminView):
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def post(self, request, expense_id, action):
         from django.db import transaction
@@ -393,7 +405,7 @@ def pnl(lines, policy='agent'):
 
 class PnlView(AdminView):
     """Profit and loss for a period, for all towns or one, and town by town (document 15 and 16)."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         from django.conf import settings as dj
@@ -422,7 +434,7 @@ class PnlView(AdminView):
 
 
 class BalanceSheetView(AdminView):
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         to = day(request.query_params.get('to'), date.today())
@@ -444,7 +456,7 @@ class BalanceSheetView(AdminView):
 
 class CashFlowView(AdminView):
     """Money in and out of the bank accounts, by what caused it."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         start, end = period(request)
@@ -463,7 +475,7 @@ class CashFlowView(AdminView):
 
 class FinanceDashboardView(AdminView):
     """Document 15: daily (or any period) performance, plus restaurant-wise and rider-wise lines."""
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [CompanyBooks]
 
     def get(self, request):
         from orders.models import Order

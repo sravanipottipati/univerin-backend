@@ -56,7 +56,7 @@ def examples(row):
 
 
 class PricingSettingsView(AdminView):
-    permission_classes = [AdminPermission.require('finance.view')]
+    permission_classes = [__import__('adminpanel.ledger_admin', fromlist=['CompanyBooks']).CompanyBooks]
 
     def get(self, request):
         row = settings_values()
