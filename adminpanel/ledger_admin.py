@@ -94,3 +94,87 @@ class PartiesView(AdminView):
             return Response({'parties': [{'id': str(dp.user_id), 'name': dp.user.full_name, 'town': dp.user.town or ''}
                                          for dp in qs.order_by('user__full_name')[:50]]})
         return Response({'parties': []})
+
+
+# ── Phase 2: GST reports and filed months (1 Jan 2027) ──────────────────────
+import csv
+from io import StringIO
+
+from django.http import HttpResponse
+from django.utils import timezone
+
+from ledger.models import TaxLine, TaxPeriod
+
+from .auth import audit
+
+KIND_NAMES = dict(TaxLine.KINDS)
+
+
+def month_range(value):
+    try:
+        y, m = (int(x) for x in (value or '').split('-'))
+        start = date(y, m, 1)
+    except (ValueError, TypeError):
+        t = date.today()
+        start = date(t.year, t.month, 1)
+    end = date(start.year + (start.month == 12), start.month % 12 + 1, 1)
+    return start, end
+
+
+class GstReportView(AdminView):
+    """Output GST by kind and section, input GST from the ledger, and what is payable (document 8 and 16)."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        start, end = month_range(request.query_params.get('month'))
+        lines = TaxLine.objects.filter(date__gte=start, date__lt=end)
+        if request.query_params.get('export') == 'csv':
+            out = StringIO()
+            w = csv.writer(out)
+            w.writerow(['Date', 'Order', 'Invoice / credit note', 'Supply', 'Section', 'SAC', 'Rate %', 'Taxable value',
+                        'CGST', 'SGST', 'IGST', 'Place of supply', 'Town'])
+            for l in lines.select_related('order').order_by('date', 'id'):
+                w.writerow([l.date, l.order.order_number, l.invoice_number, KIND_NAMES.get(l.kind, l.kind), l.section, l.sac,
+                            l.rate, l.taxable_value, l.cgst, l.sgst, l.igst, l.place_of_supply, l.town])
+            resp = HttpResponse(out.getvalue(), content_type='text/csv')
+            resp['Content-Disposition'] = f'attachment; filename="UNIVERIN GST {start:%Y-%m}.csv"'
+            return resp
+        rows = []
+        for r in (lines.values('kind', 'section', 'rate').order_by('section', 'kind', 'rate')
+                  .annotate(taxable=Sum('taxable_value'), cgst=Sum('cgst'), sgst=Sum('sgst'), igst=Sum('igst'))):
+            rows.append({'kind': KIND_NAMES.get(r['kind'], r['kind']), 'section': r['section'], 'rate': str(r['rate'].normalize()),
+                         'taxable': str(r['taxable']), 'cgst': str(r['cgst']), 'sgst': str(r['sgst']), 'igst': str(r['igst']),
+                         'tax': str(r['cgst'] + r['sgst'] + r['igst'])})
+        def total(section):
+            s = lines.filter(section=section).aggregate(c=Sum('cgst'), s=Sum('sgst'), i=Sum('igst'))
+            return sum((v or D0) for v in s.values())
+        ninefive, forward = total('9(5)'), total('forward')
+        ji = JournalLine.objects.filter(account__code='1400', entry__date__gte=start, entry__date__lt=end).aggregate(d=Sum('debit'), c=Sum('credit'))
+        input_credit = (ji['d'] or D0) - (ji['c'] or D0)
+        period = TaxPeriod.objects.filter(month=start.strftime('%Y-%m')).first()
+        return Response({'month': start.strftime('%Y-%m'), 'rows': rows,
+                         'section_9_5': str(ninefive), 'forward_charge': str(forward), 'input_credit': str(input_credit),
+                         # ITC is never used against 9(5) tax (document 8.2)
+                         'payable_9_5': str(ninefive), 'payable_forward': str(max(forward - input_credit, D0)),
+                         'credit_carried': str(max(input_credit - forward, D0)),
+                         'locked': bool(period and period.locked), 'locked_by': period.locked_by if period else '',
+                         'credit_notes': lines.filter(is_credit_note=True).count(), 'orders': lines.values('order').distinct().count()})
+
+
+class TaxPeriodView(AdminView):
+    """Lock a month once its GST is filed (Super Admin). Later entries go to the next open month."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def post(self, request):
+        if request.user.role.key != 'super_admin':
+            return Response({'error': 'Only a Super Admin can lock or open a month.'}, status=403)
+        start, _ = month_range(request.data.get('month'))
+        lock = bool(request.data.get('locked'))
+        reason = (request.data.get('reason') or '').strip()
+        if len(reason) < 5:
+            return Response({'error': 'Please write a reason (at least 5 characters).'}, status=400)
+        p, _ = TaxPeriod.objects.get_or_create(month=start.strftime('%Y-%m'))
+        p.locked, p.locked_by, p.locked_at = lock, getattr(request.user, 'email', ''), timezone.now()
+        p.save()
+        audit(request, 'tax_period_lock' if lock else 'tax_period_open', entity='tax_period', entity_id=p.month, reason=reason)
+        return Response({'ok': True, 'month': p.month, 'locked': p.locked})

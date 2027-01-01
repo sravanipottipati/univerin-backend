@@ -10,7 +10,7 @@ from django.conf import settings
 from django.db import IntegrityError, transaction
 from django.utils import timezone
 
-from .models import Account, JournalEntry, JournalLine
+from .models import Account, JournalEntry, JournalLine, TaxLine, TaxPeriod
 
 D0 = Decimal('0.00')
 P = Decimal('0.01')
@@ -49,6 +49,9 @@ class Builder:
             raise ValueError(f'Entry {ref} does not balance: debit {dr}, credit {cr}')
         if not self.lines:
             return None
+        date, moved = open_date(date)
+        if moved:
+            description = f'{description} (dated {moved}: that month is filed)'
         from .chart import ensure_chart
         ensure_chart()
         accounts = {a.code: a for a in Account.objects.all()}
@@ -64,6 +67,17 @@ class Builder:
         except IntegrityError:
             return JournalEntry.objects.filter(ref=ref).first()      # already posted: never twice
         return e
+
+
+def open_date(day):
+    """Phase 2: a date in a locked (filed) GST month moves to the 1st of the next open month."""
+    moved = None
+    for _ in range(24):
+        if not TaxPeriod.objects.filter(month=day.strftime('%Y-%m'), locked=True).exists():
+            return day, moved
+        moved = moved or day.isoformat()
+        day = (day.replace(day=1) + __import__('datetime').timedelta(days=32)).replace(day=1)
+    return day, moved
 
 
 def _m(v):
@@ -129,7 +143,89 @@ def post_order(order):
         x.dr('1400', gst, memo='GST on Razorpay charge (estimate)')
         x.cr('1200', charge + gst, memo='Razorpay charge (estimate)')
     when = timezone.localdate(order.delivered_at or timezone.now())
-    return x.save(ref, when, 'order', f'Order {order.order_number} delivered', order=order,
+    entry = x.save(ref, when, 'order', f'Order {order.order_number} delivered', order=order,
+                   town=order.vendor.town or '', rules_version=b.rules_version)
+    if entry is not None:
+        save_tax_lines(order, b, entry.date)
+    return entry
+
+
+SAC = {'restaurant': '996331', 'delivery': '996813', 'platform_fee': '998599', 'commission': '998599', 'margin': '998599'}
+
+
+def _split(tax, interstate):
+    if interstate:
+        return D0, D0, tax
+    half = (tax / 2).quantize(P)
+    return half, tax - half, D0
+
+
+def save_tax_lines(order, b, day):
+    """Phase 2 (document 8.2): the order's GST lines, from the saved breakdown. Once per order."""
+    if TaxLine.objects.filter(order=order, is_credit_note=False).exists():
+        return
+    from invoices.tax_utils import PLATFORM_STATE, is_interstate
+    rates = (b.detail or {}).get('gst_rates') or {}
+    state = getattr(order.vendor, 'state', '') or PLATFORM_STATE
+    inter = is_interstate(PLATFORM_STATE, state)
+    model_a = b.pricing_model == 'A'
+
+    def base(tax, rate, fallback):
+        rate = Decimal(str(rate or 0))
+        return (tax * 100 / rate).quantize(P) if rate and tax else fallback
+
+    rows = [
+        ('restaurant', '9(5)', rates.get('food', '5'), b.restaurant_gst, b.food_taxable_value),
+        ('delivery', '9(5)', rates.get('delivery', '5'), b.delivery_gst, b.delivery_taxable_value),
+        ('platform_fee', 'forward', rates.get('platform', '18'), b.platform_gst, b.platform_fee),
+    ]
+    if not model_a:
+        rows.append(('commission', 'forward', (b.detail or {}).get('commission_gst_rate') or '18', b.commission_gst, b.commission))
+    elif b.margin_gst:
+        rows.append(('margin', 'forward', '0', b.margin_gst, b.univerin_margin))
+    from invoices.v2 import number
+    for kind, section, rate, tax, fallback in rows:
+        tax = _m(tax)
+        taxable = base(tax, rate, _m(fallback))
+        if not taxable and not tax:
+            continue
+        c, s_, i = _split(tax, inter)
+        TaxLine.objects.create(order=order, date=day, kind=kind, section=section, sac=SAC[kind], rate=Decimal(str(rate)),
+                               taxable_value=taxable, cgst=c, sgst=s_, igst=i, place_of_supply=state,
+                               invoice_number=number(order, 'UNV-C' if kind == 'commission' else 'UNV-B'),
+                               rules_version=b.rules_version, town=order.vendor.town or '')
+
+
+def credit_note(order, amount, ref_text):
+    """A refund paid after delivery (document 13): GST comes down in the same share as the refund,
+    the rest is UNIVERIN's refund expense (default until sir decides who bears it), the bank pays.
+    Restaurant and rider keep what they earned. Posted once per refund."""
+    b = getattr(order, 'pricing_breakdown', None) if hasattr(order, 'pricing_breakdown') else None
+    amount = _m(amount)
+    if b is None or amount <= 0 or not b.customer_total:
+        return None
+    ref = f'credit_note:{ref_text}'
+    if JournalEntry.objects.filter(ref=ref).exists():
+        return JournalEntry.objects.get(ref=ref)
+    share = min(Decimal('1'), amount / b.customer_total)
+    day = timezone.localdate()
+    x = Builder()
+    gst_back = D0
+    for line in TaxLine.objects.filter(order=order, is_credit_note=False):
+        tax = line.cgst + line.sgst + line.igst
+        part = (tax * share).quantize(P)
+        code = {'restaurant': '2400', 'delivery': '2410'}.get(line.kind, '2420')
+        x.dr(code, part, memo=f'Credit note: GST on {line.get_kind_display().lower()}')
+        gst_back += part
+        c, s_, i = _split(part, line.igst > 0)
+        TaxLine.objects.create(order=order, date=open_date(day)[0], kind=line.kind, section=line.section, sac=line.sac,
+                               rate=line.rate, taxable_value=-(line.taxable_value * share).quantize(P),
+                               cgst=-c, sgst=-s_, igst=-i, place_of_supply=line.place_of_supply,
+                               invoice_number=f'CN-{line.invoice_number}', is_credit_note=True, credit_of=line,
+                               rules_version=line.rules_version, town=line.town)
+    x.dr('5440', amount - gst_back, memo='Refund after delivery (UNIVERIN)')
+    x.cr('1110', amount, memo=f'Refund paid {ref_text}')
+    return x.save(ref, day, 'refund', f'Credit note for order {order.order_number}', order=order,
                   town=order.vendor.town or '', rules_version=b.rules_version)
 
 

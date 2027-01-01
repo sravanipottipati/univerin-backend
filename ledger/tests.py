@@ -89,3 +89,28 @@ class LedgerTests(TestCase):
         o, _ = self.order(150, 3)
         self.assertIsNone(safe(post_order, o))
         self.assertEqual(JournalEntry.objects.count(), 0)
+
+
+@override_settings(**ON)
+class GstTests(LedgerTests):
+    def test_tax_lines_credit_note_and_locked_month(self):
+        from ledger.engine import credit_note
+        from ledger.models import TaxLine, TaxPeriod
+        o, b = self.order(300, 3)                          # Model B: restaurant 5%, delivery, platform, commission
+        post_order(o)
+        food = TaxLine.objects.get(order=o, kind='restaurant')
+        self.assertEqual(food.section, '9(5)')
+        self.assertEqual(food.cgst + food.sgst, b.restaurant_gst)
+        self.assertEqual(food.taxable_value, b.food_taxable_value)
+        self.assertTrue(TaxLine.objects.filter(order=o, kind='commission', section='forward').exists())
+        e = credit_note(o, b.customer_total, 'refund:1')
+        d = e.lines.aggregate(d=Sum('debit'), c=Sum('credit'))
+        self.assertEqual(d['d'], d['c'])
+        self.assertEqual(balance('2400'), D('0.00'))        # all food GST given back
+        self.assertEqual(credit_note(o, b.customer_total, 'refund:1').pk, e.pk)
+        month = timezone.localdate().strftime('%Y-%m')
+        TaxPeriod.objects.create(month=month, locked=True)
+        o2, _ = self.order(150, 3)
+        e2 = post_order(o2)
+        self.assertNotEqual(e2.date.strftime('%Y-%m'), month)   # moved to the next open month
+        self.assertIn('filed', e2.description)

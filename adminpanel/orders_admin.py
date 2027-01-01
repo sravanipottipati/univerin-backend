@@ -328,6 +328,9 @@ class RefundActionView(AdminView):
             d.save()
             r.status, r.completed_at = 'processed', now
             r.save(update_fields=['status', 'completed_at', 'updated_at'])
+            if order.status == 'delivered':      # Phase 2: credit note + ledger, behind LEDGER_ENABLED
+                from ledger.engine import credit_note, safe
+                safe(credit_note, order, d.amount, f'refund:{r.id}')
             notify_buyer_refund(r, 'paid')
             audit(request, 'refund_paid', entity='refund', entity_id=r.id, reason=f'Reference {ref[:100]}',
                   after={'order': order.order_number, 'amount': str(d.amount), 'reference': ref[:100]})

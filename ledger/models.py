@@ -64,3 +64,39 @@ class JournalLine(models.Model):
 
     def delete(self, *args, **kwargs):
         raise ValidationError('Posted journal lines are never deleted.')
+
+
+class TaxLine(models.Model):
+    """One GST line of an order (document 8.2): what was supplied, under which section, at which rate.
+    A credit note is a line with negative values pointing to the original (never an edit)."""
+    KINDS = (('restaurant', 'Restaurant service'), ('delivery', 'Delivery service'),
+             ('platform_fee', 'Platform fee (UNIVERIN)'), ('commission', 'Commission to restaurant (UNIVERIN)'),
+             ('margin', 'Markup margin (UNIVERIN)'))
+    order = models.ForeignKey('orders.Order', on_delete=models.PROTECT, related_name='tax_lines')
+    date = models.DateField(db_index=True)
+    kind = models.CharField(max_length=16, choices=KINDS)
+    section = models.CharField(max_length=12)                    # '9(5)' or 'forward'
+    sac = models.CharField(max_length=8, blank=True, default='')
+    rate = models.DecimalField(max_digits=6, decimal_places=3)
+    taxable_value = models.DecimalField(max_digits=14, decimal_places=2)
+    cgst = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    sgst = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    igst = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    place_of_supply = models.CharField(max_length=60, blank=True, default='')
+    invoice_number = models.CharField(max_length=60, blank=True, default='')
+    is_credit_note = models.BooleanField(default=False)
+    credit_of = models.ForeignKey('self', null=True, blank=True, on_delete=models.PROTECT, related_name='credits')
+    rules_version = models.CharField(max_length=40, blank=True, default='')
+    town = models.CharField(max_length=100, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    def delete(self, *args, **kwargs):
+        raise ValidationError('Tax lines are never deleted. Issue a credit note instead.')
+
+
+class TaxPeriod(models.Model):
+    """A month whose GST is filed: once locked, nothing new is dated in it (it goes to the next open month)."""
+    month = models.CharField(max_length=7, unique=True)          # 2027-01
+    locked = models.BooleanField(default=False)
+    locked_by = models.CharField(max_length=200, blank=True, default='')
+    locked_at = models.DateTimeField(null=True, blank=True)
