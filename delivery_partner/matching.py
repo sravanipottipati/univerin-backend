@@ -100,7 +100,12 @@ def find_nearby_delivery_partners(
             delivery_partner_id__in=[dp.user_id for dp, _ in results],
             dp_status='delivered', updated_at__date=today,
         ).values_list('delivery_partner_id').annotate(n=Count('id')).values_list('delivery_partner_id', 'n'))
-        results.sort(key=lambda item: (round(item[1] * 2) / 2, done.get(item[0].user_id, 0), item[1], str(item[0].id)))
+        # Founder, 1 Jan 2027: then the partner who has waited longest since their last delivery.
+        from django.db.models import Max
+        last = dict(Order.objects.filter(delivery_partner_id__in=[dp.user_id for dp, _ in results], dp_status='delivered')
+                    .values_list('delivery_partner_id').annotate(t=Max('updated_at')).values_list('delivery_partner_id', 't'))
+        waited = lambda dp: -(timezone.now() - (last.get(dp.user_id) or timezone.now() - timedelta(days=1))).total_seconds()
+        results.sort(key=lambda item: (round(item[1] * 2) / 2, done.get(item[0].user_id, 0), waited(item[0]), item[1], str(item[0].id)))
     else:
         results.sort(key=lambda item: (item[1], str(item[0].id)))
 

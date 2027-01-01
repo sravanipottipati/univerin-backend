@@ -61,3 +61,12 @@ class RestaurantControlTests(TestCase):
         o.refresh_from_db()
         self.assertEqual(o.status, 'preparing')
         self.assertTrue(AuditLog.objects.filter(action='restaurant_order_accepted').exists())
+
+    def test_breaks_and_categories(self):
+        c = signed_in('super_admin', scope_all=True)
+        r = self.edit(c, {'breaks': [{'start': '3:00 PM', 'end': '5:00 PM'}], 'extra_categories': ['restaurant', 'bakery']})
+        self.assertEqual(r.status_code, 200, r.data)
+        self.v.refresh_from_db()
+        self.assertEqual(self.v.extra_categories, ['bakery', 'restaurant'])
+        self.assertEqual(len(self.v.breaks), 1)
+        self.assertEqual(self.edit(c, {'extra_categories': ['shoes']}).status_code, 400)

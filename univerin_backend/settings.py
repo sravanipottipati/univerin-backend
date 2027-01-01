@@ -462,3 +462,6 @@ ADMIN_2FA_OFF = os.environ.get('ADMIN_2FA_OFF', 'False') == 'True'
 # Founder's finance document (1 Jan 2027): rider MAX(10%, Rs 10/km, Rs 25), MOV by distance, Model A 20%,
 # whole rupees. The numbers are in Super Admin -> Pricing settings. Off until DOC_PRICING=True in Railway.
 DOC_PRICING = os.environ.get('DOC_PRICING', 'False') == 'True'
+
+# Founder, 1 Jan 2027: a partner who lets this many offers in a row run out goes Offline. 0 = never.
+DP_AUTO_OFFLINE_AFTER = int(os.environ.get('DP_AUTO_OFFLINE_AFTER', '0'))

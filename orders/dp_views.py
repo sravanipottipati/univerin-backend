@@ -32,7 +32,27 @@ def partner_pay(order):
         pass
     base = Decimal(base_pay(order)).quantize(Decimal('0.01'))
     bonus = sum((Decimal(b['amount']) for b in incentives_for((order.vendor.town or '').strip())), Decimal('0'))
-    return {'pay_base': str(base), 'pay_bonus': str(bonus), 'pay_total': str(base + bonus)}
+    return {'pay_base': str(base), 'pay_bonus': str(bonus), 'pay_total': str(base + bonus), **pay_parts(order)}
+
+
+def pay_parts(order):
+    """Founder, 1 Jan 2027: the order value without GST and how the rider's pay is made up."""
+    from decimal import Decimal
+    b = getattr(order, 'pricing_breakdown', None) if hasattr(order, 'pricing_breakdown') else None
+    try:
+        if b is not None:
+            if b.pricing_model == 'A':
+                food, share = b.seller_food_value - b.restaurant_discount, b.delivery_allocation
+            else:
+                food, share = b.food_taxable_value, b.delivery_contribution
+            fee = b.customer_delivery_fee
+            added = b.partner_compensation - share - fee
+            return {'food_value': str(food), 'pay_share': str(share), 'pay_buyer_fee': str(fee),
+                    'pay_univerin': str(added), 'pay_tip': '0.00'}
+    except Exception:
+        pass
+    return {'food_value': str(order.subtotal or Decimal('0')), 'pay_share': None, 'pay_buyer_fee': None,
+            'pay_univerin': None, 'pay_tip': '0.00'}
 
 
 class DPAvailableOrdersView(APIView):
@@ -69,7 +89,7 @@ class DPAvailableOrdersView(APIView):
                 order__dp_status='offered',
                 order__delivery_partner__isnull=True,
             )
-            .select_related('order', 'order__vendor')
+            .select_related('order', 'order__vendor', 'order__pricing_breakdown')
             .order_by('offered_at')
         )
 
@@ -628,7 +648,39 @@ class DPEarningsView(APIView):
                    'at': e.delivered_at.isoformat(), 'pay': str(e.base_pay), 'bonus': str(e.incentive), 'total': str(e.total)}
                   for e in mine.select_related('order__vendor').order_by('-delivered_at')[:15]]
 
+        # Founder, 1 Jan 2027: totals for longer periods and the last 10 days order by order.
+        def first_of(d, back=0):
+            y, m = d.year, d.month - back
+            while m <= 0:
+                m, y = m + 12, y - 1
+            return d.replace(year=y, month=m, day=1)
+        this_month = first_of(today)
+        ranges = {
+            'this_week': (today - timedelta(days=today.weekday()), today),
+            'this_month': (this_month, today),
+            'last_month': (first_of(today, 1), this_month - timedelta(days=1)),
+            'six_months': (first_of(today, 5), today),
+            'one_year': (first_of(today, 11), today),
+            'last_year': (today.replace(year=today.year - 1, month=1, day=1), today.replace(year=today.year - 1, month=12, day=31)),
+        }
+        periods = {}
+        for key, (a, b) in ranges.items():
+            o = delivered_orders.filter(done_at__date__gte=a, done_at__date__lte=b)
+            total, incentive = totals(o, mine.filter(delivered_at__date__gte=a, delivered_at__date__lte=b))
+            periods[key] = {'from': a.isoformat(), 'to': b.isoformat(), 'earnings': str(total),
+                            'deliveries': o.count(), 'incentives': str(incentive)}
+        details = []
+        for o in (delivered_orders.filter(done_at__date__gte=today - timedelta(days=9))
+                  .select_related('vendor', 'pricing_breakdown', 'partner_earning').order_by('-done_at')[:200]):
+            saved = getattr(o, 'partner_earning', None) if hasattr(o, 'partner_earning') else None
+            parts = pay_parts(o)
+            details.append({'order_number': o.order_number, 'shop': o.vendor.shop_name, 'at': o.done_at.isoformat(),
+                            **parts, 'pay_bonus': str(saved.incentive) if saved else '0.00',
+                            'pay_total': str(saved.total) if saved else str(o.delivery_fee or 0)})
+
         return Response({
+            'periods': periods,
+            'details': details,
             'today_earnings': str(today_total),
             'today_deliveries': delivered_orders.filter(done_at__date=today).count(),
             'today_incentives': str(today_incentive),

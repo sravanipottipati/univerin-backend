@@ -36,7 +36,8 @@ def editable(v):
     return {**{f: getattr(v, f) or '' for f in TEXT + TIMES},
             'breaks': v.breaks or [], 'delivery_radius': v.delivery_radius,
             'estimated_delivery_time': v.estimated_delivery_time, 'pickup_code_required': v.pickup_code_required,
-            'is_open': v.is_open, 'latitude': v.latitude, 'longitude': v.longitude}
+            'is_open': v.is_open, 'latitude': v.latitude, 'longitude': v.longitude,
+            'category': v.category, 'extra_categories': list(v.extra_categories or [])}
 
 
 def running_orders(v):
@@ -105,6 +106,13 @@ class RestaurantEditView(AdminView):
                         setattr(v, f, float(data[f]))
             except (TypeError, ValueError):
                 return Response({'error': 'Please check the numbers.'}, status=400)
+            if 'category' in data or 'extra_categories' in data:
+                kinds = {k for k, _ in v.CATEGORY_CHOICES[:4]}
+                main = data.get('category', v.category)
+                extra = [c for c in (data.get('extra_categories') or []) if c != main]
+                if main not in kinds or any(c not in kinds for c in extra):
+                    return Response({'error': 'Pick restaurant, bakery, cafe or juice shop.'}, status=400)
+                v.category, v.extra_categories = main, sorted(set(extra))
             for f in ('pickup_code_required', 'is_open'):
                 if f in data:
                     setattr(v, f, data[f] in (True, 'true', '1', 1))

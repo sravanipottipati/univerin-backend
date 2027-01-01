@@ -178,6 +178,7 @@ def expire_delivery_offer(offer_id):
         offer.status = "expired"
         offer.responded_at = now
         offer.save(update_fields=["status", "responded_at"])
+        auto_offline_if_ignoring(offer.delivery_partner_id)
 
         # Do not retry for orders that are no longer dispatchable.
         if (
@@ -275,3 +276,29 @@ def retry_recent_unassigned_orders(max_age_minutes=30):
             created_count += 1
 
     return created_count
+
+
+def auto_offline_if_ignoring(partner_user_id):
+    """Founder, 1 Jan 2027: a partner who lets DP_AUTO_OFFLINE_AFTER offers in a row run out is set
+    Offline, so the next orders don't wait on them. 0 (default) = never. They can go Online again."""
+    from django.conf import settings
+    limit = int(getattr(settings, "DP_AUTO_OFFLINE_AFTER", 0) or 0)
+    if limit <= 0:
+        return False
+    last = list(DeliveryOffer.objects.filter(delivery_partner_id=partner_user_id)
+                .exclude(status="pending").order_by("-offered_at").values_list("status", flat=True)[:limit])
+    if len(last) < limit or any(s != "expired" for s in last):
+        return False
+    from delivery_partner.models import DeliveryPartner
+    dp = DeliveryPartner.objects.filter(user_id=partner_user_id, is_online=True).first()
+    if not dp:
+        return False
+    dp.is_online = False
+    dp.save()
+    from orders.models import Notification
+    from orders.push_service import queue_push_notification
+    title = "You are Offline now"
+    message = f"You did not answer {limit} orders in a row, so we set you Offline. Go Online again when you are ready."
+    n = Notification.objects.create(user=dp.user, type="order_update", title=title, message=message)
+    queue_push_notification(user=dp.user, title=title, message=message, notification=n)
+    return True

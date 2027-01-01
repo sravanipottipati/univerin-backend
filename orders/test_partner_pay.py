@@ -18,7 +18,9 @@ class PartnerPayTests(TestCase):
         buyer = User.objects.create(full_name='B', phone_number='9970000002', user_type='buyer')
         o = Order.objects.create(buyer=buyer, vendor=shop, total_amount=D('200'), delivery_fee=D('25'), delivery_address='x')
         IncentiveRule.objects.create(kind='rain', name='Rain', town='Kodur', amount=D('10'))
-        self.assertEqual(partner_pay(o), {'pay_base': '25.00', 'pay_bonus': '10.00', 'pay_total': '35.00'})
+        pay = partner_pay(o)
+        self.assertEqual({k: pay[k] for k in ('pay_base', 'pay_bonus', 'pay_total')}, {'pay_base': '25.00', 'pay_bonus': '10.00', 'pay_total': '35.00'})
+        self.assertEqual(pay['pay_tip'], '0.00')
         dp = User.objects.create(full_name='R', phone_number='9970000003', user_type='delivery_partner')
         c = APIClient(); c.force_authenticate(dp)
         d = c.get('/api/dp/earnings/').data
