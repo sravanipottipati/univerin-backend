@@ -114,3 +114,34 @@ class GstTests(LedgerTests):
         e2 = post_order(o2)
         self.assertNotEqual(e2.date.strftime('%Y-%m'), month)   # moved to the next open month
         self.assertIn('filed', e2.description)
+
+
+@override_settings(**ON)
+class ReconTests(LedgerTests):
+    def test_razorpay_report_fixes_fee_and_settles(self):
+        from ledger import recon
+        from ledger.models import GatewayRow
+        o, b = self.order(300, 3)
+        Order.objects.filter(pk=o.pk).update(razorpay_payment_id='pay_ABC', payment_status='paid')
+        o.refresh_from_db()
+        post_order(o)
+        csv_text = ('entity_id,type,amount,fee,tax,settlement_id,settlement_utr,settled_at\n'
+                    f'pay_ABC,payment,{b.customer_total},7.00,1.26,setl_1,UTR999,2027-01-02\n')
+        r = recon.import_gateway(csv_text)
+        self.assertEqual((r['added'], r['matched']), (1, 1))
+        self.assertEqual(recon.import_gateway(csv_text)['already_there'], 1)        # never twice
+        self.assertEqual(-balance('5300'), D('7.00'))                                 # actual fee, not the estimate
+        self.assertEqual(-balance('1400'), D('1.26'))
+        self.assertEqual(balance('1200'), D('0.00'))                                  # receivable cleared by the settlement
+        self.assertEqual(-balance('1110'), b.customer_total - D('8.26'))
+        self.assertTrue(GatewayRow.objects.get(entity_id='pay_ABC').matched)
+
+    def test_bank_statement_matches_settlement_utr(self):
+        from ledger import recon
+        from ledger.models import BankRow, GatewayRow
+        GatewayRow.objects.create(key='pay_X:payment', entity_id='pay_X', kind='payment', amount=D('100'), utr='UTR555')
+        text = 'Date,Narration,Ref No,Withdrawal,Deposit\n02/01/2027,NEFT RAZORPAY UTR555,UTR555,,91.74\n03/01/2027,ATM,,500,\n'
+        r = recon.import_bank(text)
+        self.assertEqual(r['added'], 2)
+        self.assertIn('Razorpay settlement', BankRow.objects.get(reference='UTR555').matched_to)
+        self.assertEqual(BankRow.objects.filter(matched_to='').count(), 1)

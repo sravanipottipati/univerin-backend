@@ -8,6 +8,7 @@ urlpatterns = [
     path('ledger/parties/', ledger_admin.PartiesView.as_view()),
     path('ledger/gst/', ledger_admin.GstReportView.as_view()),
     path('ledger/tax-period/', ledger_admin.TaxPeriodView.as_view()),
+    path('ledger/reconciliation/', ledger_admin.GatewayReconView.as_view()),
     path('pricing-settings/', pricing_settings.PricingSettingsView.as_view()),
     path('auth/login/', views.LoginView.as_view()),
     path('auth/verify/', views.VerifyCodeView.as_view()),

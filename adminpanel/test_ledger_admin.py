@@ -33,3 +33,14 @@ class LedgerAdminTests(LedgerTests):
         self.assertEqual(c.post(API + 'ledger/tax-period/', {'month': r['month'], 'locked': True, 'reason': 'GSTR filed'},
                                 format='json', HTTP_X_ADMIN_CSRF=csrf(c)).status_code, 200)
         self.assertTrue(c.get(API + 'ledger/gst/').data['locked'])
+
+    def test_reconciliation_upload_and_summary(self):
+        from django.core.files.uploadedfile import SimpleUploadedFile
+        from .test_alerts_reports import csrf
+        c = signed_in('super_admin', scope_all=True)
+        f = SimpleUploadedFile('bank.csv', b'Date,Narration,Ref No,Withdrawal,Deposit\n02/01/2027,TEST,R1,,10\n', content_type='text/csv')
+        r = c.post(API + 'ledger/reconciliation/', {'kind': 'bank', 'file': f}, HTTP_X_ADMIN_CSRF=csrf(c))
+        self.assertEqual(r.status_code, 200, r.data)
+        d = c.get(API + 'ledger/reconciliation/?month=2027-01').data
+        self.assertEqual(d['bank']['rows'], 1)
+        self.assertEqual(d['settlement_cycle'], 'T+1')

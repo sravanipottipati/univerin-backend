@@ -470,3 +470,6 @@ DP_AUTO_OFFLINE_AFTER = int(os.environ.get('DP_AUTO_OFFLINE_AFTER', '0'))
 # Phase 1 Part B (founder's finance document, 1 Jan 2027): post every delivered order and payout to the
 # double-entry ledger. Off until LEDGER_ENABLED=True. (Bills: invoices/v2.py, provisional until GST is checked.)
 LEDGER_ENABLED = os.environ.get('LEDGER_ENABLED', 'False') == 'True'
+
+# Phase 3 (1 Jan 2027): when restaurants and riders are paid: T+1, T+2, weekly or manual (shown in Admin -> Ledger).
+SETTLEMENT_CYCLE = os.environ.get('SETTLEMENT_CYCLE', 'T+1')

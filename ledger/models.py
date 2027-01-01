@@ -100,3 +100,33 @@ class TaxPeriod(models.Model):
     locked = models.BooleanField(default=False)
     locked_by = models.CharField(max_length=200, blank=True, default='')
     locked_at = models.DateTimeField(null=True, blank=True)
+
+
+class GatewayRow(models.Model):
+    """One row of Razorpay's settlement report (Phase 3): a payment or refund, its fee and GST, and the
+    settlement (with bank UTR) it was paid out in. Uploaded as a CSV; matched to orders."""
+    key = models.CharField(max_length=120, unique=True)          # entity id + type
+    entity_id = models.CharField(max_length=60, db_index=True)   # pay_... / rfnd_...
+    kind = models.CharField(max_length=20)                       # payment / refund / adjustment
+    amount = models.DecimalField(max_digits=14, decimal_places=2)
+    fee = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    tax = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    settlement_id = models.CharField(max_length=60, blank=True, default='', db_index=True)
+    utr = models.CharField(max_length=60, blank=True, default='', db_index=True)
+    settled_at = models.DateField(null=True, blank=True)
+    orders = models.JSONField(default=list, blank=True)           # order numbers this payment paid for
+    matched = models.BooleanField(default=False)
+    uploaded_at = models.DateTimeField(auto_now_add=True)
+    uploaded_by = models.CharField(max_length=200, blank=True, default='')
+
+
+class BankRow(models.Model):
+    """One line of a bank statement (Phase 3 bank reconciliation), matched by UTR / reference."""
+    key = models.CharField(max_length=200, unique=True)
+    date = models.DateField()
+    description = models.CharField(max_length=300, blank=True, default='')
+    reference = models.CharField(max_length=100, blank=True, default='', db_index=True)
+    debit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    credit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    matched_to = models.CharField(max_length=200, blank=True, default='')
+    uploaded_at = models.DateTimeField(auto_now_add=True)

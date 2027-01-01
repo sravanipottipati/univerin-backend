@@ -178,3 +178,39 @@ class TaxPeriodView(AdminView):
         p.save()
         audit(request, 'tax_period_lock' if lock else 'tax_period_open', entity='tax_period', entity_id=p.month, reason=reason)
         return Response({'ok': True, 'month': p.month, 'locked': p.locked})
+
+
+# ── Phase 3: Razorpay and bank reconciliation (1 Jan 2027) ──────────────────
+class GatewayReconView(AdminView):
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        from django.conf import settings as dj
+        from ledger.models import BankRow
+        from ledger.recon import gateway_summary
+        start, end = month_range(request.query_params.get('month'))
+        bank = BankRow.objects.filter(date__gte=start, date__lt=end)
+        return Response({'month': start.strftime('%Y-%m'), 'settlement_cycle': getattr(dj, 'SETTLEMENT_CYCLE', 'T+1'),
+                         'gateway': gateway_summary(start, end),
+                         'bank': {'rows': bank.count(), 'matched': bank.exclude(matched_to='').count(),
+                                  'unmatched': [{'date': b.date.isoformat(), 'description': b.description, 'reference': b.reference,
+                                                 'debit': str(b.debit), 'credit': str(b.credit)} for b in bank.filter(matched_to='')[:200]]}})
+
+    def post(self, request):
+        """Upload a CSV: kind=gateway (Razorpay settlement report) or kind=bank (bank statement)."""
+        if not request.user.can('finance.manage'):
+            return Response({'error': 'Only Finance can upload reconciliation files.'}, status=403)
+        f = request.FILES.get('file')
+        kind = request.data.get('kind')
+        if not f or kind not in ('gateway', 'bank'):
+            return Response({'error': 'Choose the file and whether it is the Razorpay report or the bank statement.'}, status=400)
+        if f.size > 10 * 1024 * 1024:
+            return Response({'error': 'The file is too big (10 MB at most).'}, status=400)
+        try:
+            text = f.read().decode('utf-8-sig')
+        except UnicodeDecodeError:
+            return Response({'error': 'Please upload a CSV file (save Excel as CSV).'}, status=400)
+        from ledger import recon
+        result = recon.import_gateway(text, by=getattr(request.user, 'email', '')) if kind == 'gateway' else recon.import_bank(text)
+        audit(request, f'recon_upload_{kind}', entity='reconciliation', entity_id=f.name[:60], after=result)
+        return Response({'ok': True, **result})
