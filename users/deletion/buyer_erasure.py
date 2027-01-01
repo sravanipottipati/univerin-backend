@@ -74,3 +74,40 @@ def erase_buyer_personal_data(user):
     user.save()
 
     return user
+
+
+ACTIVE_DONE = ("delivered", "cancelled", "rejected")
+
+
+@transaction.atomic
+def close_buyer_keep_records(user):
+    """Founder, 1 Jan 2027: close a buyer account that has past orders, so the phone number is free
+    again (e.g. to join as a seller). Orders, payments and refunds stay as they are, for accounts
+    and GST; the person's name stays on them. Sign-in, phone, email, addresses and cart are removed.
+    Refused while an order is still running or a refund is open."""
+    if user.user_type != "buyer":
+        raise ValueError("Only a buyer account can be closed here.")
+    if user.is_staff or user.is_admin or user.is_deleted:
+        raise BuyerErasureNotReadyError("Protected or previously deleted account.")
+    if Order.objects.filter(buyer=user).exclude(status__in=ACTIVE_DONE).exists():
+        raise BuyerErasureNotReadyError("An order is still running.")
+    if Order.objects.filter(delivery_partner=user).exists():
+        raise BuyerErasureNotReadyError("Account has deliveries.")
+    if Refund.objects.filter(requested_by=user, status__in=("requested", "approved")).exists():
+        raise BuyerErasureNotReadyError("A refund is still open.")
+
+    user.addresses.all().delete()
+    user.cart_items.all().delete()
+    user.wishlist.all().delete()
+    user.reset_otps.all().delete()
+    user.push_notification_jobs.all().delete()
+
+    user.phone_number = None
+    user.email = None
+    user.fcm_token = None
+    user.set_unusable_password()
+    user.is_active = False
+    user.is_deleted = True
+    user.deleted_at = timezone.now()
+    user.save()
+    return user

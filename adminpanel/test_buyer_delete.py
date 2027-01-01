@@ -34,7 +34,7 @@ class BuyerDeleteTests(TestCase):
         self.b.refresh_from_db()
         self.assertFalse(self.b.is_deleted)
 
-    def test_buyer_with_orders_is_kept(self):
+    def test_buyer_with_a_running_order_is_kept(self):
         u = User.objects.create(full_name='O', phone_number='9100066666', user_type='vendor')
         v = Vendor.objects.create(user=u, shop_name='S', category='restaurant', phone_number='9', address='x', town='T', status='approved')
         Order.objects.create(buyer=self.b, vendor=v, total_amount=100, delivery_address='x')
@@ -42,3 +42,20 @@ class BuyerDeleteTests(TestCase):
         self.assertEqual(r.status_code, 400)
         self.b.refresh_from_db()
         self.assertFalse(self.b.is_deleted)
+
+    def test_buyer_with_past_orders_is_closed_and_orders_stay(self):
+        """Founder, 1 Jan 2027: the buyer wants to join as a seller with the same number."""
+        u = User.objects.create(full_name='O', phone_number='9100066667', user_type='vendor')
+        v = Vendor.objects.create(user=u, shop_name='S', category='restaurant', phone_number='9', address='x', town='T', status='approved')
+        o = Order.objects.create(buyer=self.b, vendor=v, total_amount=50, delivery_address='x', status='delivered')
+        r = self.post(signed_in('super_admin', scope_all=True), self.b, reason='Joining as a seller')
+        self.assertEqual(r.status_code, 200)
+        self.assertTrue(r.data['kept_orders'])
+        self.b.refresh_from_db()
+        self.assertTrue(self.b.is_deleted)
+        self.assertFalse(self.b.is_active)
+        self.assertIsNone(self.b.phone_number)
+        self.assertEqual(self.b.full_name, 'Wrong Signup')
+        self.assertTrue(Order.objects.filter(id=o.id, buyer=self.b).exists())
+        self.assertTrue(AuditLog.objects.filter(action='buyer_close').exists())
+        User.objects.create(full_name='Seller', phone_number='9981180765', user_type='vendor')

@@ -150,7 +150,8 @@ class BuyerHoldView(AdminView):
         """Founder, 29 Dec 2026: Super Admin deletes a buyer account (e.g. someone who signed up as a
         buyer by mistake and wants to join as a delivery partner). Only buyers with no orders, payments or
         reviews; the phone number becomes free to register again. Cannot be undone."""
-        from users.deletion.buyer_erasure import BuyerErasureNotReadyError, erase_buyer_personal_data
+        from users.deletion.buyer_erasure import (BuyerErasureNotReadyError, close_buyer_keep_records,
+                                                  erase_buyer_personal_data)
         if request.user.role.key != 'super_admin':
             return Response({'error': 'Only a Super Admin can delete accounts.'}, status=403)
         reason = (request.data.get('reason') or '').strip()
@@ -165,6 +166,13 @@ class BuyerHoldView(AdminView):
                 erase_buyer_personal_data(u)
                 audit(request, 'buyer_delete', entity='buyer', entity_id=u.id, reason=reason, after=before)
         except BuyerErasureNotReadyError:
-            return Response({'error': 'This buyer has orders, payments, reviews or a profile photo, so the account '
-                                      'cannot be deleted here. Please ask the developer.'}, status=400)
+            # Founder, 1 Jan 2027: a buyer with past orders is closed instead; the orders stay for
+            # accounts and GST, and the phone number is free to join again (e.g. as a seller).
+            try:
+                with transaction.atomic():
+                    close_buyer_keep_records(u)
+                    audit(request, 'buyer_close', entity='buyer', entity_id=u.id, reason=reason, after=before)
+            except BuyerErasureNotReadyError as e:
+                return Response({'error': f'This account cannot be deleted yet: {e} Try again when it is finished.'}, status=400)
+            return Response({'ok': True, 'kept_orders': True})
         return Response({'ok': True})

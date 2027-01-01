@@ -33,7 +33,8 @@ class MonthlyTests(TestCase):
             PartnerEarning.objects.create(order=o, partner=rider, town=town, base_pay=D('30'), total=D('30'), delivered_at=when,
                                           incentive_detail=detail or [])
             if rating:
-                Review.objects.create(order=o, buyer=self.buyer, vendor=self.shop, delivery_partner=rider, dp_rating=rating)
+                r = Review.objects.create(order=o, buyer=self.buyer, vendor=self.shop, delivery_partner=rider, dp_rating=rating)
+                Review.objects.filter(pk=r.pk).update(created_at=when)     # the rating belongs to that month
 
     def test_status_tiers(self):
         self.assertEqual(status_for(39), ('bronze', 0))
