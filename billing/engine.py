@@ -93,13 +93,21 @@ class PricingRules:
     free_from_8km: Decimal = Decimal('499')
     free_from_10km: Decimal = Decimal('799')
     partner_minimum: Decimal = Decimal('25')
+    # Founder's finance document (1 Jan 2027), switch DOC_PRICING, values in Super Admin -> Pricing settings:
+    # rider gets MAX(share, per_km x km, minimum); free delivery when the food reaches the MOV of its
+    # distance band, else the buyer pays only the shortfall; UNIVERIN pays the rest. Whole rupees.
+    doc_pricing: bool = False
+    mov_bands: Tuple[Tuple[Decimal, Decimal], ...] = ()      # (up to km, MOV)
+    round_rupee: bool = False
+    settings_version: str = ''
 
 
 def buyer_unit_price(seller_price, rules: 'PricingRules') -> Decimal:
     """The price a buyer sees for one unit: the seller price, plus the margin in Model A."""
     price = money(seller_price)
     if rules.pricing_model == MODEL_A:
-        return money(price * (HUNDRED + Decimal(rules.margin_rate)) / HUNDRED)
+        up = price * (HUNDRED + Decimal(rules.margin_rate)) / HUNDRED
+        return rupee(up) if rules.round_rupee else money(up)     # whole rupees on the menu (founder, 1 Jan 2027)
     return price
 
 
@@ -153,6 +161,10 @@ class Breakdown:
     remaining_margin: Decimal = ZERO       # Model A: margin - allocation (gross, not profit)
     margin_gst: Decimal = ZERO             # Model A: GST inside the margin (CA; 0 until approved)
     engine_version: str = ENGINE_VERSION
+    rider_target: Decimal = ZERO           # DOC_PRICING: MAX(share, km x rate, minimum), whole rupees
+    delivery_subsidy: Decimal = ZERO       # DOC_PRICING: paid by UNIVERIN to the rider
+    mov_applied: Decimal = ZERO            # DOC_PRICING: free-delivery MOV of this distance
+    round_off: Decimal = ZERO              # whole-rupee total: + or - paise
     notes: List[str] = field(default_factory=list)
 
     def as_dict(self):
@@ -174,8 +186,41 @@ def delivery_band(distance_km, rules: PricingRules) -> Tuple[Decimal, Decimal]:
         f'Delivery is not available beyond {rules.delivery_bands[-1][0]} km.')
 
 
-def delivery_terms(food_value, distance_km, band_limit, band_fee, rules: PricingRules):
+RUPEE = Decimal('1')
+
+
+def rupee(value) -> Decimal:
+    """Whole rupees, half up (28.3 -> 28, 28.5 -> 29, 28.7 -> 29), kept with 2 decimals."""
+    return Decimal(str(value)).quantize(RUPEE, rounding=ROUND_HALF_UP).quantize(PAISE)
+
+
+def doc_split(share, distance_km, food_for_mov, rules: PricingRules) -> dict:
+    """The founder's delivery rule (finance document 1.2 and 1.3)."""
+    distance = Decimal(str(distance_km))
+    mov = None
+    for limit, value in rules.mov_bands:
+        if distance <= limit:
+            mov = money(value)
+            break
+    if mov is None:
+        raise NotServiceable(f'Delivery is not available beyond {rules.mov_bands[-1][0]} km.')
+    target = max(share, distance * Decimal(rules.per_km_fee), Decimal(rules.partner_minimum))
+    pay = rupee(target) if rules.round_rupee else money(target)
+    need = max(ZERO, pay - share)
+    free = food_for_mov >= mov
+    if free:
+        fee, subsidy = ZERO, need
+    else:
+        fee = rupee(need) if rules.round_rupee else money(need)
+        subsidy = need - fee                      # only the rounding: a few paise either way
+    return {'mov': mov, 'target': pay, 'free': free, 'fee': fee, 'subsidy': subsidy, 'pay': share + fee + subsidy}
+
+
+def delivery_terms(food_value, distance_km, band_limit, band_fee, rules: PricingRules, share=ZERO):
     """(free delivery?, fee the buyer pays) for this food value and distance."""
+    if rules.doc_pricing:
+        d = doc_split(share, distance_km, food_value, rules)
+        return d['free'], d['fee']
     if not rules.smart_delivery:
         free = food_value >= rules.mov
         return free, (ZERO if free else band_fee)
@@ -190,8 +235,12 @@ def delivery_terms(food_value, distance_km, band_limit, band_fee, rules: Pricing
     return free, (ZERO if free else fee)
 
 
-def partner_terms(share, customer_delivery_fee, band_fee, free_delivery, rules: PricingRules):
+def partner_terms(share, customer_delivery_fee, band_fee, free_delivery, rules: PricingRules,
+                  distance_km=ZERO, food_value=ZERO):
     """(partner pay, UNIVERIN's top-up to the partner, delivery fee UNIVERIN keeps)."""
+    if rules.doc_pricing:
+        d = doc_split(share, distance_km, food_value, rules)
+        return d['pay'], d['subsidy'], ZERO
     if rules.smart_delivery:
         pay = share + customer_delivery_fee
         top_up = max(ZERO, money(rules.partner_minimum) - pay)
@@ -241,7 +290,8 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
 
     band_limit, band_fee = delivery_band(distance_km, rules)
     # MOV is checked on food value excluding GST, before discounts.
-    free_delivery, customer_delivery_fee = delivery_terms(food_value, distance_km, band_limit, band_fee, rules)
+    free_delivery, customer_delivery_fee = delivery_terms(food_value, distance_km, band_limit, band_fee, rules,
+                                                          share=contribution)
 
     if rules.delivery_value_method == DELIVERY_VALUE_FEE_ONLY:
         delivery_taxable = customer_delivery_fee
@@ -254,16 +304,23 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
 
     customer_total = (food_taxable + restaurant_gst + customer_delivery_fee
                       + delivery_gst + platform_fee + platform_gst - univerin_discount)
+    round_off = ZERO
+    if rules.round_rupee:                     # GST lines stay exact; only the total is rounded
+        round_off = rupee(customer_total) - customer_total
+        customer_total += round_off
 
     partner_compensation, rider_support, fee_kept = partner_terms(
-        contribution, customer_delivery_fee, band_fee, free_delivery, rules)
+        contribution, customer_delivery_fee, band_fee, free_delivery, rules, distance_km, food_value)
+    doc = doc_split(contribution, distance_km, food_value, rules) if rules.doc_pricing else {}
     restaurant_tds = pct(food_taxable, rules.tds_rate)
     restaurant_settlement = (food_taxable - commission - commission_gst
                              - contribution - restaurant_tds)
-    univerin_revenue = commission + platform_fee - univerin_discount - rider_support + fee_kept
+    univerin_revenue = commission + platform_fee - univerin_discount - rider_support + fee_kept + round_off
     gst_liability = restaurant_gst + commission_gst + delivery_gst + platform_gst
 
     notes = ['Smart delivery fees (founder, 31 Dec 2026).'] if rules.smart_delivery else []
+    if rules.doc_pricing:
+        notes.append(f'Finance document pricing, settings version {rules.settings_version}.')
     if rider_support:
         notes.append(f'UNIVERIN adds {rider_support} to the partner pay.')
     if free_delivery:
@@ -296,6 +353,10 @@ def calculate(items: List[LineItem], distance_km, rules: Optional[PricingRules] 
         rules_version=rules.version,
         pricing_model=MODEL_B,
         seller_food_value=food_value,
+        rider_target=doc.get('target', ZERO),
+        delivery_subsidy=doc.get('subsidy', ZERO),
+        mov_applied=doc.get('mov', ZERO),
+        round_off=round_off,
         notes=notes,
     )
 
@@ -335,7 +396,8 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
 
     band_limit, band_fee = delivery_band(distance_km, rules)
     # MOV on the price the buyer sees
-    free_delivery, customer_delivery_fee = delivery_terms(buyer_value, distance_km, band_limit, band_fee, rules)
+    free_delivery, customer_delivery_fee = delivery_terms(buyer_value, distance_km, band_limit, band_fee, rules,
+                                                          share=allocation)
     if rules.modela_delivery_value_method == DELIVERY_VALUE_FEE_ONLY:
         delivery_taxable = customer_delivery_fee
     else:
@@ -346,17 +408,24 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
     platform_gst = pct(platform_fee, rules.platform_gst_rate)
     customer_total = (food_taxable + restaurant_gst + customer_delivery_fee
                       + delivery_gst + platform_fee + platform_gst - univerin_discount)
+    round_off = ZERO
+    if rules.round_rupee:                     # GST lines stay exact; only the total is rounded
+        round_off = rupee(customer_total) - customer_total
+        customer_total += round_off
 
     partner_compensation, rider_support, fee_kept = partner_terms(
-        allocation, customer_delivery_fee, band_fee, free_delivery, rules)
+        allocation, customer_delivery_fee, band_fee, free_delivery, rules, distance_km, buyer_value)
+    doc = doc_split(allocation, distance_km, buyer_value, rules) if rules.doc_pricing else {}
     restaurant_tds = pct(seller_value - restaurant_discount, rules.tds_rate)
     restaurant_settlement = seller_value - restaurant_discount - restaurant_tds   # no commission, no delivery deduction
-    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount - rider_support + fee_kept
+    univerin_revenue = remaining - margin_gst + platform_fee - univerin_discount - rider_support + fee_kept + round_off
     gst_liability = restaurant_gst + delivery_gst + platform_gst + margin_gst
 
     notes = ['Model A: restaurant is paid its own price; the delivery allocation is funded by UNIVERIN from its margin.']
     if rules.smart_delivery:
         notes.append('Smart delivery fees (founder, 31 Dec 2026).')
+    if rules.doc_pricing:
+        notes.append(f'Finance document pricing, settings version {rules.settings_version}.')
     if rider_support:
         notes.append(f'UNIVERIN adds {rider_support} to the partner pay.')
     if free_delivery:
@@ -393,5 +462,9 @@ def _calculate_model_a(items, distance_km, rules, discounts) -> Breakdown:
         delivery_allocation=allocation,
         remaining_margin=remaining,
         margin_gst=margin_gst,
+        rider_target=doc.get('target', ZERO),
+        delivery_subsidy=doc.get('subsidy', ZERO),
+        mov_applied=doc.get('mov', ZERO),
+        round_off=round_off,
         notes=notes,
     )

@@ -320,3 +320,33 @@ class PartnerReward(models.Model):
     class Meta:
         ordering = ['-day', '-id']
         indexes = [models.Index(fields=['town', 'day']), models.Index(fields=['partner', 'day'])]
+
+
+def _default_mov_bands():
+    return [['2', '199'], ['4', '199'], ['6', '199'], ['8', '499'], ['10', '799']]
+
+
+class PricingSettings(models.Model):
+    """Founder's finance document (1 Jan 2027): the pricing numbers the Super Admin changes without code.
+
+    Never edited: every save is a new version (who, when, why). Orders keep the version they were
+    priced with, so past orders never change. Used when DOC_PRICING=True in Railway.
+    """
+    version = models.PositiveIntegerField(unique=True)
+    markup_rate = _rate('20')                 # Model A: added to the restaurant's menu price
+    rider_rate = _rate('10')                  # rider's share of the food value (both models)
+    rider_minimum = _money(default=Decimal('25.00'))
+    rider_per_km = _money(default=Decimal('10.00'))
+    mov_bands = models.JSONField(default=_default_mov_bands)     # [[up to km, free-delivery MOV], ...]
+    round_rupee = models.BooleanField(default=True)
+    gateway_rate = _rate('2')                 # Razorpay % (reports and the simulator)
+    gateway_gst_rate = _rate('18')
+    reason = models.TextField(blank=True, default='')
+    created_by = models.CharField(max_length=200, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-version']
+
+    def __str__(self):
+        return f'Pricing settings v{self.version}'

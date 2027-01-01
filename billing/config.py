@@ -63,8 +63,41 @@ def with_smart_delivery(rules):
                    partner_minimum=d('SMART_PARTNER_MINIMUM'))
 
 
+def current_settings():
+    """The newest Pricing settings version (None: the document's defaults)."""
+    from .models import PricingSettings
+    return PricingSettings.objects.order_by('-version').first()
+
+
+def settings_values(row=None):
+    from .models import PricingSettings, _default_mov_bands
+    row = row or current_settings() or PricingSettings(version=0, mov_bands=_default_mov_bands())
+    return row
+
+
+def with_doc_pricing(rules):
+    """Founder's finance document (1 Jan 2027), when DOC_PRICING is on. Replaces the 31 Dec rules."""
+    from dataclasses import replace
+    from django.conf import settings
+    if not getattr(settings, 'DOC_PRICING', False):
+        return rules
+    row = settings_values()
+    bands = tuple(sorted((Decimal(str(km)), Decimal(str(mov))) for km, mov in row.mov_bands))
+    rate = Decimal(row.rider_rate)
+    return replace(rules, doc_pricing=True, smart_delivery=False, rider_food_share_only=False,
+                   univerin_pays_free_delivery=False,
+                   margin_rate=Decimal(row.markup_rate), allocation_rate=rate, contribution_rate=rate,
+                   partner_minimum=Decimal(row.rider_minimum), per_km_fee=Decimal(row.rider_per_km),
+                   mov_bands=bands, mov=bands[0][1], round_rupee=row.round_rupee,
+                   delivery_bands=tuple((km, ZERO_FEE) for km, _ in bands),
+                   settings_version=str(row.version))
+
+
+ZERO_FEE = Decimal('0.00')
+
+
 def rules_from_config(config):
-    return with_smart_delivery(with_far_bands(_rules_from_config(config)))
+    return with_doc_pricing(with_smart_delivery(with_far_bands(_rules_from_config(config))))
 
 
 def _rules_from_config(config):

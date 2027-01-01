@@ -458,3 +458,7 @@ SMART_PARTNER_MINIMUM = os.environ.get('SMART_PARTNER_MINIMUM', '25')
 
 # Founder, 1 Jan 2027: admin sign-in without the authenticator code, for now. Off unless ADMIN_2FA_OFF=True.
 ADMIN_2FA_OFF = os.environ.get('ADMIN_2FA_OFF', 'False') == 'True'
+
+# Founder's finance document (1 Jan 2027): rider MAX(10%, Rs 10/km, Rs 25), MOV by distance, Model A 20%,
+# whole rupees. The numbers are in Super Admin -> Pricing settings. Off until DOC_PRICING=True in Railway.
+DOC_PRICING = os.environ.get('DOC_PRICING', 'False') == 'True'

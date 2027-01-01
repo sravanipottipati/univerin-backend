@@ -1,8 +1,9 @@
 from django.urls import path
 
-from . import referral_admin, deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, restaurant_control, views
+from . import referral_admin, deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, restaurant_control, pricing_settings, views
 
 urlpatterns = [
+    path('pricing-settings/', pricing_settings.PricingSettingsView.as_view()),
     path('auth/login/', views.LoginView.as_view()),
     path('auth/verify/', views.VerifyCodeView.as_view()),
     path('auth/logout/', views.LogoutView.as_view()),
