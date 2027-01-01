@@ -59,6 +59,16 @@ class RestaurantTests(TestCase):
         self.assertEqual(log.before['state'], 'pending')
         self.assertEqual(self.act(c, self.pending, 'approve').status_code, 400)  # already approved
 
+    def test_admin_opens_a_switched_off_shop(self):
+        """Founder, 1 Jan 2027: the owner forgot to switch the shop to Open."""
+        c = signed_in('super_admin', scope_all=True)
+        self.live.is_open = False
+        self.live.save(update_fields=['is_open'])
+        self.assertEqual(self.act(c, self.live, 'open_shop').status_code, 200)
+        self.live.refresh_from_db()
+        self.assertTrue(self.live.is_open)
+        self.assertEqual(self.act(c, self.live, 'open_shop').status_code, 400)     # already open
+
     def test_suspend_hides_from_buyers_and_reinstate(self):
         c = signed_in('super_admin', scope_all=True)
         self.assertEqual(self.act(c, self.live, 'suspend').status_code, 200)

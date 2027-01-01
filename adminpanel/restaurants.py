@@ -34,6 +34,8 @@ ACTIONS = {
     'reject': ({'pending', 'approved'}, {'status': 'rejected'}),
     'suspend': (None, {'is_visible': False, 'is_open': False}),
     'reinstate': (None, {'is_visible': True}),
+    # Founder, 1 Jan 2027: switch a live restaurant to Open for the owner (e.g. they forgot).
+    'open_shop': ({'approved'}, {'is_open': True}),
 }
 
 
@@ -194,6 +196,8 @@ class RestaurantActionView(AdminView):
                 return Response({'error': f'This restaurant is already {state(v)}.'}, status=400)
             if action == 'suspend' and (v.status != 'approved' or not v.is_visible):
                 return Response({'error': 'Only a live restaurant can be suspended.'}, status=400)
+            if action == 'open_shop' and (not v.is_visible or v.is_open):
+                return Response({'error': 'Only a live restaurant that is switched off can be opened.'}, status=400)
             if action == 'reinstate' and v.is_visible:
                 return Response({'error': 'This restaurant is not suspended.'}, status=400)
             # Founder, 11 Dec 2026: a Town Admin's suspension needs a senior admin's approval.
