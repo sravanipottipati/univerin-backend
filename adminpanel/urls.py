@@ -1,8 +1,11 @@
 from django.urls import path
 
-from . import referral_admin, deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, restaurant_control, pricing_settings, views
+from . import referral_admin, deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, restaurant_control, pricing_settings, ledger_admin, views
 
 urlpatterns = [
+    path('ledger/trial-balance/', ledger_admin.TrialBalanceView.as_view()),
+    path('ledger/statement/', ledger_admin.PartyStatementView.as_view()),
+    path('ledger/parties/', ledger_admin.PartiesView.as_view()),
     path('pricing-settings/', pricing_settings.PricingSettingsView.as_view()),
     path('auth/login/', views.LoginView.as_view()),
     path('auth/verify/', views.VerifyCodeView.as_view()),

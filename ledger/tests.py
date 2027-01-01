@@ -1,0 +1,91 @@
+"""Phase 1 Part B ledger (founder's finance document, 1 Jan 2027)."""
+from dataclasses import replace
+from decimal import Decimal as D
+
+from django.db.models import Sum
+from django.test import TestCase, override_settings
+from django.utils import timezone
+
+from billing.checkout import save_for_order
+from billing.config import rules_from_config
+from billing.engine import LineItem, MODEL_A, calculate
+from ledger.engine import post_order, post_settlement_paid, reverse
+from ledger.models import JournalEntry, JournalLine
+from orders.models import Order
+from users.models import User
+from vendors.models import Vendor
+
+ON = dict(LEDGER_ENABLED=True, DOC_PRICING=True)
+
+
+def balance(code, **f):
+    s = JournalLine.objects.filter(account__code=code, **f).aggregate(d=Sum('debit'), c=Sum('credit'))
+    return (s['c'] or D('0')) - (s['d'] or D('0'))
+
+
+@override_settings(**ON)
+class LedgerTests(TestCase):
+    def setUp(self):
+        self.buyer = User.objects.create(full_name='B', phone_number='9000000801', user_type='buyer')
+        self.rider = User.objects.create(full_name='R', phone_number='9000000802', user_type='delivery_partner')
+        u = User.objects.create(full_name='V', phone_number='9000000803', user_type='vendor')
+        self.v = Vendor.objects.create(user=u, shop_name='Thanush', category='cafe', phone_number='9', address='x',
+                                       town='Rajampet', status='approved')
+
+    def order(self, food, km, model='B', mode='online'):
+        rules = rules_from_config(None)
+        if model == 'A':
+            rules = replace(rules, pricing_model=MODEL_A)
+        b = calculate([LineItem(D(str(food)), 1)], D(str(km)), rules)
+        o = Order.objects.create(buyer=self.buyer, vendor=self.v, total_amount=b.customer_total, delivery_address='x',
+                                 status='delivered', dp_status='delivered', delivery_partner=self.rider,
+                                 payment_mode=mode, delivered_at=timezone.now())
+        save_for_order(o, b.as_dict())
+        return Order.objects.select_related('pricing_breakdown').get(pk=o.pk), b
+
+    def test_model_b_small_order_balances_and_owes_the_right_people(self):
+        o, b = self.order(150, 3)
+        e = post_order(o)
+        d = e.lines.aggregate(d=Sum('debit'), c=Sum('credit'))
+        self.assertEqual(d['d'], d['c'])
+        self.assertEqual(balance('2100'), b.restaurant_settlement)            # restaurant payable
+        self.assertEqual(balance('2200'), D('30.00'))                          # rider MAX(15, 30, 25)
+        self.assertEqual(balance('4100'), b.commission)                        # UNIVERIN commission
+        self.assertEqual(post_order(o).pk, e.pk)                               # never twice
+        self.assertEqual(JournalEntry.objects.count(), 1)
+
+    def test_model_a_free_delivery_subsidy_and_markup(self):
+        o, b = self.order(250, 4, model='A')                                   # buyer 300 >= 199: free
+        post_order(o)
+        self.assertEqual(balance('2100'), D('250.00'))                         # restaurant gets its own price
+        self.assertEqual(-balance('5100'), D('25.00'))                         # 10% allocation is UNIVERIN's cost
+        self.assertEqual(-balance('5110'), D('15.00'))                         # subsidy up to the Rs 40 target
+        self.assertEqual(balance('2200'), D('40.00'))
+        self.assertEqual(balance('4100'), D('50.00'))                          # 20% markup
+
+    def test_cod_sits_with_the_rider_and_reversal(self):
+        o, b = self.order(150, 3, mode='cod')
+        e = post_order(o)
+        self.assertEqual(-balance('1210'), b.customer_total)
+        r = reverse(e, 'Test correction')
+        self.assertEqual(r.reversal_of_id, e.pk)
+        self.assertEqual(balance('2200'), D('0.00'))
+        with self.assertRaises(Exception):
+            e.delete()
+
+    def test_payout_lowers_the_payable(self):
+        from billing.models import Settlement, SettlementLine
+        o, b = self.order(150, 3)
+        post_order(o)
+        s = Settlement.objects.create(kind='restaurant', period_from=timezone.localdate(), period_to=timezone.localdate())
+        line = SettlementLine.objects.create(settlement=s, vendor=self.v, payee_name='Thanush', amount=b.restaurant_settlement,
+                                             status='paid', payment_ref='UTR123', paid_at=timezone.now())
+        post_settlement_paid(line)
+        self.assertEqual(balance('2100'), D('0.00'))
+
+    @override_settings(LEDGER_ENABLED=False)
+    def test_switch_off_posts_nothing(self):
+        from ledger.engine import safe
+        o, _ = self.order(150, 3)
+        self.assertIsNone(safe(post_order, o))
+        self.assertEqual(JournalEntry.objects.count(), 0)

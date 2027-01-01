@@ -71,6 +71,7 @@ INSTALLED_APPS = [
     'adminpanel',
     'offers',
     'deposits',
+    'ledger',
 ]
 
 MIDDLEWARE = [
@@ -465,3 +466,7 @@ DOC_PRICING = os.environ.get('DOC_PRICING', 'False') == 'True'
 
 # Founder, 1 Jan 2027: a partner who lets this many offers in a row run out goes Offline. 0 = never.
 DP_AUTO_OFFLINE_AFTER = int(os.environ.get('DP_AUTO_OFFLINE_AFTER', '0'))
+
+# Phase 1 Part B (founder's finance document, 1 Jan 2027): post every delivered order and payout to the
+# double-entry ledger. Off until LEDGER_ENABLED=True. (Bills: invoices/v2.py, provisional until GST is checked.)
+LEDGER_ENABLED = os.environ.get('LEDGER_ENABLED', 'False') == 'True'

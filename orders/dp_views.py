@@ -701,6 +701,12 @@ def _record_earning(order_id):
     try:
         from billing.incentives import record_delivery_earning
         record_delivery_earning(order_id)
+        # Phase 1 Part B (1 Jan 2027): the ledger entry, behind LEDGER_ENABLED.
+        from ledger.engine import post_order, safe
+        from orders.models import Order as _O
+        o = _O.objects.select_related('vendor', 'buyer', 'pricing_breakdown', 'partner_earning').filter(pk=order_id).first()
+        if o is not None:
+            safe(post_order, o)
     except Exception:  # never block the delivery confirmation
         import logging
         logging.getLogger(__name__).exception('Could not record partner earning for %s', order_id)

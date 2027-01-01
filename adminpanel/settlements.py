@@ -445,6 +445,8 @@ class SettlementLineView(AdminView):
                                                      'status': line.status, 'reference': line.payment_ref})
         if action == 'paid':
             tell_paid(line, s)
+            from ledger.engine import post_settlement_paid, safe
+            safe(post_settlement_paid, line)
         return Response({'ok': True, 'line': line_json(line, me)})
 
 
