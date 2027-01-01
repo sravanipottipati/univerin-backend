@@ -41,7 +41,8 @@ class RestaurantTests(TestCase):
         self.assertEqual(c.get(API + 'restaurants/?state=live').data['total'], 2)
 
     def test_detail_masks_bank_and_pan(self):
-        c = signed_in('super_admin', scope_all=True)
+        # Founder, 1 Jan 2027: only the Super Admin sees them in full (test_restaurant_control).
+        c = signed_in('regional_admin', scope_all=True)
         d = c.get(API + f'restaurants/{self.live.id}/').data
         self.assertEqual(d['compliance']['bank_account'], '••••••••9012')
         self.assertEqual(d['compliance']['pan'], '••••••234F')

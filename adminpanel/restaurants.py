@@ -141,6 +141,7 @@ class RestaurantDetailView(AdminView):
         # A Catalog Manager sees only shop details and the menu (founder, 24 Dec 2026).
         business = me.can('orders.view')
         papers = me.can('restaurants.manage') or me.can('compliance.manage') or me.can('finance.view')
+        full = me.role.key == 'super_admin'      # full bank and PAN (founder, 1 Jan 2027)
         data = row(v)
         data.update({
             'description': v.description or '', 'address': v.address, 'state_name': v.state,
@@ -153,10 +154,12 @@ class RestaurantDetailView(AdminView):
             'location': {'lat': v.latitude, 'lng': v.longitude} if v.latitude and v.longitude else None,
             'compliance': None if not papers else {
                 'fssai_number': v.fssai_number or '', 'fssai_certificate': image_url(v.fssai_certificate),
-                'gstin': v.gstin or '', 'pan': mask(v.pan, 4),
+                'gstin': v.gstin or '', 'pan': v.pan if full else mask(v.pan, 4),
                 'bank_name': v.bank_name or '', 'bank_account_name': v.bank_account_name or '',
-                'bank_account': mask(v.bank_account_number, 4), 'ifsc': v.bank_ifsc_code or '',
+                'bank_account': (v.bank_account_number or '') if full else mask(v.bank_account_number, 4),
+                'ifsc': v.bank_ifsc_code or '', 'full': full,
             },
+            'can_edit': full,      # founder, 1 Jan 2027: Super Admin has full control of the restaurant
             'last_30_days': None if not business else {
                 'orders': agg['orders'], 'sales': money(agg['sales']), 'rejected_by_restaurant': agg['rejected'],
                 'cancel_rate': round(agg['failed'] / agg['orders'] * 100, 1) if agg['orders'] else 0.0,

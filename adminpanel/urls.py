@@ -1,6 +1,6 @@
 from django.urls import path
 
-from . import referral_admin, deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, views
+from . import referral_admin, deposits_admin, app_errors, partner_cash, buyer_rewards, sim_actual, sim_export, sim_campaign, simulator, univerin_offers, login_numbers, model_requests, alerts, approvals, availability, bonuses, coupons_admin, feedback, incentives, menu, settlements, tax_settings, buyers, commercial, dashboard, geography, orders_admin, partners, reports, restaurants, restaurant_control, views
 
 urlpatterns = [
     path('auth/login/', views.LoginView.as_view()),
@@ -109,5 +109,7 @@ urlpatterns = [
     path('restaurants/<uuid:vendor_id>/fssai-certificate/', restaurants.RestaurantCertificateView.as_view()),
     path('restaurants/<uuid:vendor_id>/menu/', menu.RestaurantMenuView.as_view()),
     path('restaurants/<uuid:vendor_id>/menu/<uuid:item_id>/', menu.RestaurantMenuView.as_view()),
+    path('restaurants/<uuid:vendor_id>/edit/', restaurant_control.RestaurantEditView.as_view()),
+    path('restaurants/<uuid:vendor_id>/orders/<uuid:order_id>/<str:action>/', restaurant_control.RestaurantOrderActionView.as_view()),
     path('restaurants/<uuid:vendor_id>/<str:action>/', restaurants.RestaurantActionView.as_view()),
 ]
