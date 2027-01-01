@@ -1,5 +1,9 @@
 """Admin -> Ledger pages (Phase 1 Part B, 1 Jan 2027)."""
+from decimal import Decimal as D
+
 from django.test import override_settings
+
+from ledger.tests import balance
 
 from ledger.engine import post_order
 from ledger.tests import LedgerTests
@@ -44,3 +48,29 @@ class LedgerAdminTests(LedgerTests):
         d = c.get(API + 'ledger/reconciliation/?month=2027-01').data
         self.assertEqual(d['bank']['rows'], 1)
         self.assertEqual(d['settlement_cycle'], 'T+1')
+
+    def test_expense_maker_checker_and_ledger(self):
+        from ledger.models import JournalEntry
+        from .test_alerts_reports import csrf
+        maker = signed_in('super_admin', scope_all=True, email='maker@univerin.in')
+        checker = signed_in('super_admin', scope_all=True, email='checker@univerin.in')
+        r = maker.post(API + 'ledger/expenses/', {'date': '2027-01-01', 'category': 'technology', 'payee': 'Railway',
+                                                 'description': 'Hosting January', 'amount': '1000', 'gst': '180',
+                                                 'payee_gstin': '29ABCDE1234F1Z5', 'itc_eligible': 'true'},
+                       HTTP_X_ADMIN_CSRF=csrf(maker))
+        self.assertEqual(r.status_code, 201, r.data)
+        eid = r.data['expense']['id']
+        act = lambda c, a, note='': c.post(API + f'ledger/expenses/{eid}/{a}/', {'note': note}, format='json', HTTP_X_ADMIN_CSRF=csrf(c))
+        self.assertEqual(act(maker, 'approve').status_code, 403)             # not your own
+        self.assertEqual(act(checker, 'paid', 'UTR1').status_code, 400)      # approve first
+        self.assertEqual(act(checker, 'approve').status_code, 200)
+        self.assertEqual(act(checker, 'paid', 'UTR12345').status_code, 200)
+        e = JournalEntry.objects.get(ref=f'expense:{eid}:paid')
+        self.assertEqual(-balance('5420'), D('1000.00'))
+        self.assertEqual(-balance('1400'), D('180.00'))
+        self.assertEqual(checker.get(API + 'ledger/expenses/?month=2027-01').data['total'], '1180.00')
+
+    def test_discount_report(self):
+        c = signed_in('super_admin', scope_all=True)
+        r = c.get(API + 'ledger/discounts/').data
+        self.assertIn('offers', r)

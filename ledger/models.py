@@ -130,3 +130,43 @@ class BankRow(models.Model):
     credit = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
     matched_to = models.CharField(max_length=200, blank=True, default='')
     uploaded_at = models.DateTimeField(auto_now_add=True)
+
+
+class Expense(models.Model):
+    """A business expense (finance document 14). Maker-checker: one admin adds it, another approves it;
+    only an approved expense can be marked paid, and paying posts it to the ledger once."""
+    CATEGORIES = (
+        ('advertising', 'Advertising', '5430'), ('social_media', 'Social media campaigns', '5430'),
+        ('referral_rewards', 'Referral rewards', '5200'), ('rider_incentives', 'Rider incentives', '5120'),
+        ('restaurant_acquisition', 'Restaurant acquisition', '5410'), ('salaries', 'Staff salaries', '5400'),
+        ('town_managers', 'Town managers', '5410'), ('office', 'Office expenses', '5900'),
+        ('technology', 'Technology and hosting', '5420'), ('software', 'Software subscriptions', '5420'),
+        ('gateway', 'Payment gateway charges', '5300'), ('bank_charges', 'Bank charges', '5450'),
+        ('legal', 'Legal and compliance', '5900'), ('travel', 'Travel', '5900'),
+        ('refund_compensation', 'Refund compensation', '5440'), ('support', 'Customer support', '5900'),
+        ('misc', 'Miscellaneous', '5900'),
+    )
+    STATUSES = (('waiting', 'Waiting for approval'), ('approved', 'Approved'), ('rejected', 'Rejected'), ('paid', 'Paid'))
+    date = models.DateField()
+    category = models.CharField(max_length=30, choices=[(k, n) for k, n, _ in CATEGORIES])
+    payee = models.CharField(max_length=200)
+    payee_gstin = models.CharField(max_length=15, blank=True, default='')      # blank = unregistered supplier
+    description = models.CharField(max_length=300)
+    amount = models.DecimalField(max_digits=14, decimal_places=2)              # before GST
+    gst = models.DecimalField(max_digits=14, decimal_places=2, default=Decimal('0'))
+    itc_eligible = models.BooleanField(default=False)
+    bill_photo = models.ImageField(upload_to='expense_bills/', blank=True, null=True)
+    payment_method = models.CharField(max_length=20, blank=True, default='bank')   # bank / upi / cash
+    town = models.CharField(max_length=100, blank=True, default='')                # cost centre
+    status = models.CharField(max_length=10, choices=STATUSES, default='waiting')
+    created_by = models.CharField(max_length=200)
+    decided_by = models.CharField(max_length=200, blank=True, default='')
+    decision_note = models.CharField(max_length=300, blank=True, default='')
+    paid_reference = models.CharField(max_length=100, blank=True, default='')
+    created_at = models.DateTimeField(auto_now_add=True)
+
+    class Meta:
+        ordering = ['-date', '-id']
+
+    def account_code(self):
+        return {k: c for k, _, c in self.CATEGORIES}[self.category]

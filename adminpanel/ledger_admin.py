@@ -214,3 +214,125 @@ class GatewayReconView(AdminView):
         result = recon.import_gateway(text, by=getattr(request.user, 'email', '')) if kind == 'gateway' else recon.import_bank(text)
         audit(request, f'recon_upload_{kind}', entity='reconciliation', entity_id=f.name[:60], after=result)
         return Response({'ok': True, **result})
+
+
+# ── Phase 4: discounts, offers budgets and expenses (1 Jan 2027) ────────────
+class DiscountReportView(AdminView):
+    """Who paid for every discount, by coupon or offer (document 7 and reports 7-9), and UNIVERIN offer budgets."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        from billing.models import OrderPricingBreakdown
+        from offers.models import UniverinOffer
+        start, end = month_range(request.query_params.get('month'))
+        by = {}
+        for b in (OrderPricingBreakdown.objects.filter(order__created_at__date__gte=start, order__created_at__date__lt=end)
+                  .exclude(order__status__in=('cancelled', 'rejected')).filter(Q(univerin_discount__gt=0) | Q(restaurant_discount__gt=0))
+                  .only('univerin_discount', 'restaurant_discount', 'detail')):
+            c = (b.detail or {}).get('coupon') or {}
+            key = c.get('code') or 'No code'
+            row = by.setdefault(key, {'code': key, 'name': c.get('name') or '', 'uses': 0, 'univerin': D0, 'restaurant': D0})
+            row['uses'] += 1
+            row['univerin'] += b.univerin_discount
+            row['restaurant'] += b.restaurant_discount
+        rows = sorted(by.values(), key=lambda r: -(r['univerin'] + r['restaurant']))
+        offers = []
+        for o in UniverinOffer.objects.order_by('-starts_at')[:50]:
+            spent = (OrderPricingBreakdown.objects.filter(detail__coupon__code=o.code)
+                     .exclude(order__status__in=('cancelled', 'rejected')).aggregate(s=Sum('univerin_discount'))['s'] or D0)
+            offers.append({'code': o.code, 'name': o.name, 'status': o.status, 'budget': str(o.budget), 'spent': str(spent),
+                           'left': str(max(o.budget - spent, D0)), 'approved_by': o.decided_by or o.created_by,
+                           'starts': o.starts_at.date().isoformat(), 'ends': o.ends_at.date().isoformat()})
+        return Response({'month': start.strftime('%Y-%m'),
+                         'rows': [{**r, 'univerin': str(r['univerin']), 'restaurant': str(r['restaurant'])} for r in rows],
+                         'total_univerin': str(sum((r['univerin'] for r in rows), D0)),
+                         'total_restaurant': str(sum((r['restaurant'] for r in rows), D0)), 'offers': offers})
+
+
+def expense_json(e, me):
+    return {'id': e.id, 'date': e.date.isoformat(), 'category': e.category, 'category_name': e.get_category_display(),
+            'payee': e.payee, 'payee_gstin': e.payee_gstin, 'description': e.description, 'amount': str(e.amount),
+            'gst': str(e.gst), 'itc_eligible': e.itc_eligible, 'town': e.town, 'payment_method': e.payment_method,
+            'status': e.status, 'created_by': e.created_by, 'decided_by': e.decided_by, 'decision_note': e.decision_note,
+            'paid_reference': e.paid_reference, 'bill': e.bill_photo.url if e.bill_photo else None,
+            'can_decide': e.status == 'waiting' and e.created_by != getattr(me, 'email', '') and me.can('finance.manage'),
+            'can_pay': e.status == 'approved' and me.can('finance.manage')}
+
+
+class ExpensesView(AdminView):
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        from ledger.models import Expense
+        start, end = month_range(request.query_params.get('month'))
+        qs = Expense.objects.filter(date__gte=start, date__lt=end)
+        tot = qs.exclude(status='rejected').aggregate(a=Sum('amount'), g=Sum('gst'))
+        by_cat = {}
+        for e in qs.exclude(status='rejected'):
+            by_cat[e.get_category_display()] = by_cat.get(e.get_category_display(), D0) + e.amount + e.gst
+        return Response({'month': start.strftime('%Y-%m'), 'expenses': [expense_json(e, request.user) for e in qs[:300]],
+                         'total': str((tot['a'] or D0) + (tot['g'] or D0)),
+                         'by_category': [{'category': k, 'amount': str(v)} for k, v in sorted(by_cat.items(), key=lambda x: -x[1])],
+                         'categories': [[k, n] for k, n, _ in Expense.CATEGORIES], 'can_add': request.user.can('finance.manage')})
+
+    def post(self, request):
+        from ledger.models import Expense
+        if not request.user.can('finance.manage'):
+            return Response({'error': 'Only Finance can add expenses.'}, status=403)
+        d = request.data
+        try:
+            amount = Decimal(str(d.get('amount'))).quantize(Decimal('0.01'))
+            gst = Decimal(str(d.get('gst') or '0')).quantize(Decimal('0.01'))
+            when = date.fromisoformat(d.get('date'))
+        except Exception:  # noqa: BLE001
+            return Response({'error': 'Please check the date and amounts.'}, status=400)
+        if amount <= 0 or gst < 0:
+            return Response({'error': 'Amount must be more than 0.'}, status=400)
+        cats = {k for k, _, _ in Expense.CATEGORIES}
+        if d.get('category') not in cats or not (d.get('payee') or '').strip() or not (d.get('description') or '').strip():
+            return Response({'error': 'Category, paid to and description are needed.'}, status=400)
+        e = Expense.objects.create(date=when, category=d['category'], payee=d['payee'].strip()[:200],
+                                   payee_gstin=(d.get('payee_gstin') or '').strip().upper()[:15], description=d['description'].strip()[:300],
+                                   amount=amount, gst=gst, itc_eligible=str(d.get('itc_eligible')).lower() in ('true', '1', 'on'),
+                                   payment_method=(d.get('payment_method') or 'bank')[:20], town=(d.get('town') or '')[:100],
+                                   bill_photo=request.FILES.get('bill'), created_by=getattr(request.user, 'email', ''))
+        audit(request, 'expense_add', entity='expense', entity_id=e.id, after={'payee': e.payee, 'amount': str(e.amount + e.gst)})
+        return Response({'ok': True, 'expense': expense_json(e, request.user)}, status=201)
+
+
+class ExpenseActionView(AdminView):
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def post(self, request, expense_id, action):
+        from django.db import transaction
+        from ledger.engine import post_expense_paid
+        from ledger.models import Expense
+        if not request.user.can('finance.manage'):
+            return Response({'error': 'Only Finance can do this.'}, status=403)
+        note = (request.data.get('note') or '').strip()
+        with transaction.atomic():
+            e = Expense.objects.select_for_update().filter(id=expense_id).first()
+            if not e:
+                return Response({'error': 'Not found'}, status=404)
+            me = getattr(request.user, 'email', '')
+            if action in ('approve', 'reject'):
+                if e.status != 'waiting':
+                    return Response({'error': 'Already decided.'}, status=400)
+                if e.created_by == me:
+                    return Response({'error': 'Another admin must approve an expense you added.'}, status=403)
+                if action == 'reject' and len(note) < 5:
+                    return Response({'error': 'Please write why (at least 5 characters).'}, status=400)
+                e.status, e.decided_by, e.decision_note = ('approved' if action == 'approve' else 'rejected'), me, note[:300]
+            elif action == 'paid':
+                if e.status != 'approved':
+                    return Response({'error': 'Only an approved expense can be marked paid.'}, status=400)
+                if len(note) < 4:
+                    return Response({'error': 'Enter the payment reference (UTR, UPI or receipt number).'}, status=400)
+                e.status, e.paid_reference = 'paid', note[:100]
+            else:
+                return Response({'error': 'Unknown action'}, status=400)
+            e.save()
+            if e.status == 'paid':
+                post_expense_paid(e)          # always in the books, whatever the ledger switch says
+            audit(request, f'expense_{action}', entity='expense', entity_id=e.id, reason=note, after={'status': e.status})
+        return Response({'ok': True, 'expense': expense_json(e, request.user)})

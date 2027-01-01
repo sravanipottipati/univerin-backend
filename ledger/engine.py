@@ -110,13 +110,16 @@ def post_order(order):
     # What the customer paid
     x.dr('1210' if cod else '1200', b.customer_total, memo='Customer payment' + (' (cash with rider)' if cod else ''),
          party=rider if cod else ('buyer', order.buyer_id))
-    x.dr('5200', b.univerin_discount, memo='UNIVERIN-funded discount')
+    coupon = d.get('coupon') or {}
+    x.dr('5200', b.univerin_discount, memo=f"UNIVERIN-funded discount {coupon.get('code', '')}".strip(),
+         detail={'coupon': coupon.get('code'), 'offer': coupon.get('name')})
     if model_a:
         x.dr('5100', share, memo='Rider food allocation (from UNIVERIN margin)', party=rider)
     if support > 0:
         x.dr('5110', support, memo='Rider delivery subsidy (UNIVERIN)', party=rider)
     # What is owed to others
-    x.cr('2100', b.restaurant_settlement, memo='Restaurant menu entitlement', party=restaurant)
+    x.cr('2100', b.restaurant_settlement, memo='Restaurant menu entitlement', party=restaurant,
+         detail={'restaurant_funded_discount': str(b.restaurant_discount), 'coupon': coupon.get('code')})
     x.cr('2200', partner, memo='Delivery partner pay', party=rider, detail=info)
     x.cr('2400', b.restaurant_gst, memo='GST on restaurant service (9(5))')
     x.cr('2410', b.delivery_gst, memo='GST on delivery service')
@@ -262,3 +265,13 @@ def safe(fn, *args):
         import logging
         logging.getLogger(__name__).exception('Ledger posting failed')
         return None
+
+
+def post_expense_paid(expense):
+    """Document 14: expense account by category, GST as input credit when eligible, paid from the bank."""
+    x = Builder()
+    itc = expense.gst if (expense.itc_eligible and expense.payee_gstin) else D0
+    x.dr(expense.account_code(), expense.amount + expense.gst - itc, memo=f'{expense.get_category_display()}: {expense.description}'[:200])
+    x.dr('1400', itc, memo='Input GST on expense')
+    x.cr('1100', expense.amount + expense.gst, memo=f'Paid to {expense.payee} {expense.paid_reference}'.strip()[:200])
+    return x.save(f'expense:{expense.pk}:paid', expense.date, 'expense', f'Expense: {expense.payee}', town=expense.town)
