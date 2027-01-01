@@ -74,3 +74,21 @@ class LedgerAdminTests(LedgerTests):
         c = signed_in('super_admin', scope_all=True)
         r = c.get(API + 'ledger/discounts/').data
         self.assertIn('offers', r)
+
+    def test_pnl_balance_sheet_cash_flow_dashboard(self):
+        o, b = self.order(250, 4, model='A')          # free delivery: markup 50, allocation 25, subsidy 15
+        post_order(o)
+        c = signed_in('super_admin', scope_all=True)
+        p = c.get(API + 'ledger/pnl/').data
+        self.assertEqual(D(p['contribution']), D(p['total_revenue']) - D(p['total_order_costs']))
+        self.assertTrue(any(t['town'] == 'Rajampet' for t in p['towns']))
+        bs = c.get(API + 'ledger/balance-sheet/').data
+        self.assertTrue(bs['balanced'], bs)
+        cf = c.get(API + 'ledger/cash-flow/').data
+        self.assertEqual(cf['closing'], '0.00')
+        d = c.get(API + 'ledger/dashboard/').data
+        self.assertEqual(d['cards']['rider_allocation'], '25.00')
+        self.assertEqual(d['riders'][0]['total'], '40.00')
+        self.assertIn('Section', c.get(API + 'ledger/pnl/?export=csv').content.decode())
+        with override_settings(ACCOUNTING_POLICY='principal'):
+            self.assertEqual(c.get(API + 'ledger/pnl/').data['policy'], 'principal')

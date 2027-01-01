@@ -7,6 +7,7 @@ from django.db.models import Q, Sum
 from rest_framework.response import Response
 
 from ledger.models import Account, JournalLine
+from ledger.engine import P
 
 from .auth import AdminPermission
 from .views import AdminView
@@ -336,3 +337,175 @@ class ExpenseActionView(AdminView):
                 post_expense_paid(e)          # always in the books, whatever the ledger switch says
             audit(request, f'expense_{action}', entity='expense', entity_id=e.id, reason=note, after={'status': e.status})
         return Response({'ok': True, 'expense': expense_json(e, request.user)})
+
+
+# ── Phase 5: P&L, balance sheet, cash flow, finance dashboard (1 Jan 2027) ───
+ORDER_COSTS = ('5100', '5110', '5120', '5200', '5300', '5310', '5440')      # costs that come with orders
+SOURCE_NAMES = {'gateway': 'Razorpay settlements', 'settlement': 'Payouts to restaurants and riders',
+                'expense': 'Business expenses', 'refund': 'Refunds paid', 'order': 'Orders', 'reversal': 'Corrections',
+                'manual': 'Manual entries'}
+
+
+def period(request):
+    today = date.today()
+    start = day(request.query_params.get('from'), today.replace(day=1))
+    end = day(request.query_params.get('to'), today)
+    return start, end
+
+
+def sums(lines):
+    """code -> (debit, credit)."""
+    return {r['account__code']: (r['d'] or D0, r['c'] or D0)
+            for r in lines.values('account__code').annotate(d=Sum('debit'), c=Sum('credit'))}
+
+
+def csv_response(name, header, rows):
+    out = StringIO()
+    w = csv.writer(out)
+    w.writerow(header)
+    w.writerows(rows)
+    resp = HttpResponse(out.getvalue(), content_type='text/csv')
+    resp['Content-Disposition'] = f'attachment; filename="{name}.csv"'
+    return resp
+
+
+def pnl(lines, policy='agent'):
+    s = sums(lines)
+    names = dict(Account.objects.values_list('code', 'name'))
+    kinds = dict(Account.objects.values_list('code', 'kind'))
+    revenue = [(c, names[c], s[c][1] - s[c][0]) for c in sorted(s) if kinds.get(c) == 'revenue']
+    costs = [(c, names[c], s[c][0] - s[c][1]) for c in sorted(s) if kinds.get(c) == 'expense' and c in ORDER_COSTS]
+    opex = [(c, names[c], s[c][0] - s[c][1]) for c in sorted(s) if kinds.get(c) == 'expense' and c not in ORDER_COSTS]
+    gross = []
+    if policy == 'principal':
+        # Principal view (accounting policy setting): food shown gross, the restaurant's share as a cost.
+        food = lines.filter(account__code='2100', entry__source='order').aggregate(c=Sum('credit'))['c'] or D0
+        gross = [('food', 'Food sales passed to restaurants', food)]
+    total_rev = sum((r[2] for r in revenue), D0) + sum((g[2] for g in gross), D0)
+    total_costs = sum((r[2] for r in costs), D0) + sum((g[2] for g in gross), D0)
+    contribution = total_rev - total_costs
+    total_opex = sum((r[2] for r in opex), D0)
+    j = lambda rows: [{'code': c, 'name': n, 'amount': str(a)} for c, n, a in rows if a]
+    return {'policy': policy, 'revenue': j(gross + revenue), 'order_costs': j(gross + costs), 'operating_expenses': j(opex),
+            'total_revenue': str(total_rev), 'total_order_costs': str(total_costs), 'contribution': str(contribution),
+            'total_operating_expenses': str(total_opex), 'operating_result': str(contribution - total_opex)}
+
+
+class PnlView(AdminView):
+    """Profit and loss for a period, for all towns or one, and town by town (document 15 and 16)."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        from django.conf import settings as dj
+        start, end = period(request)
+        policy = getattr(dj, 'ACCOUNTING_POLICY', 'agent')
+        lines = JournalLine.objects.filter(entry__date__gte=start, entry__date__lte=end)
+        town = request.query_params.get('town') or ''
+        if town:
+            lines = lines.filter(entry__town__iexact=town)
+        data = pnl(lines, policy)
+        towns = []
+        for t in sorted(set(JournalLine.objects.filter(entry__date__gte=start, entry__date__lte=end).values_list('entry__town', flat=True))):
+            p = pnl(JournalLine.objects.filter(entry__date__gte=start, entry__date__lte=end, entry__town=t), policy)
+            towns.append({'town': t or 'Company (no town)', 'revenue': p['total_revenue'], 'order_costs': p['total_order_costs'],
+                          'contribution': p['contribution'], 'operating_expenses': p['total_operating_expenses'],
+                          'result': p['operating_result']})
+        if request.query_params.get('export') == 'csv':
+            rows = [['Revenue', r['name'], r['amount']] for r in data['revenue']] + \
+                   [['Order costs', r['name'], r['amount']] for r in data['order_costs']] + \
+                   [['Contribution', '', data['contribution']]] + \
+                   [['Operating expenses', r['name'], r['amount']] for r in data['operating_expenses']] + \
+                   [['Operating result', '', data['operating_result']]] + [[]] + \
+                   [['Town', t['town'], t['result']] for t in towns]
+            return csv_response(f'UNIVERIN P&L {start} to {end}', ['Section', 'Line', 'Amount (Rs)'], rows)
+        return Response({'from': start.isoformat(), 'to': end.isoformat(), 'town': town, **data, 'towns': towns})
+
+
+class BalanceSheetView(AdminView):
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        to = day(request.query_params.get('to'), date.today())
+        lines = JournalLine.objects.filter(entry__date__lte=to)
+        s = sums(lines)
+        accounts = Account.objects.order_by('code')
+        part = lambda kind, sign: [{'code': a.code, 'name': a.name,
+                                    'amount': str(sign * (s[a.code][0] - s[a.code][1]))}
+                                   for a in accounts if a.kind == kind and a.code in s and s[a.code][0] != s[a.code][1]]
+        assets, liabilities, equity = part('asset', 1), part('liability', -1), part('equity', -1)
+        result = Decimal(pnl(lines)['operating_result'])
+        ta = sum((Decimal(r['amount']) for r in assets), D0)
+        tl = sum((Decimal(r['amount']) for r in liabilities), D0)
+        te = sum((Decimal(r['amount']) for r in equity), D0) + result
+        return Response({'to': to.isoformat(), 'assets': assets, 'liabilities': liabilities, 'equity': equity,
+                         'result_to_date': str(result), 'total_assets': str(ta), 'total_liabilities': str(tl),
+                         'total_equity': str(te), 'balanced': ta == tl + te})
+
+
+class CashFlowView(AdminView):
+    """Money in and out of the bank accounts, by what caused it."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        start, end = period(request)
+        bank = JournalLine.objects.filter(account__code__in=('1100', '1110'))
+        opening = bank.filter(entry__date__lt=start).aggregate(d=Sum('debit'), c=Sum('credit'))
+        opening = (opening['d'] or D0) - (opening['c'] or D0)
+        rows = []
+        for r in (bank.filter(entry__date__gte=start, entry__date__lte=end).values('entry__source')
+                  .annotate(d=Sum('debit'), c=Sum('credit')).order_by('entry__source')):
+            rows.append({'source': SOURCE_NAMES.get(r['entry__source'], r['entry__source']),
+                         'in': str(r['d'] or D0), 'out': str(r['c'] or D0), 'net': str((r['d'] or D0) - (r['c'] or D0))})
+        net = sum((Decimal(r['net']) for r in rows), D0)
+        return Response({'from': start.isoformat(), 'to': end.isoformat(), 'opening': str(opening), 'rows': rows,
+                         'net': str(net), 'closing': str(opening + net)})
+
+
+class FinanceDashboardView(AdminView):
+    """Document 15: daily (or any period) performance, plus restaurant-wise and rider-wise lines."""
+    permission_classes = [AdminPermission.require('finance.view')]
+
+    def get(self, request):
+        from orders.models import Order
+        start, end = period(request)
+        orders = Order.objects.filter(created_at__date__gte=start, created_at__date__lte=end)
+        lines = JournalLine.objects.filter(entry__date__gte=start, entry__date__lte=end)
+        s = sums(lines)
+        dr = lambda c: (s.get(c, (D0, D0))[0] - s.get(c, (D0, D0))[1])
+        cr = lambda c: -dr(c)
+        p = pnl(lines)
+        cards = {
+            'orders': orders.count(), 'completed': orders.filter(status='delivered').count(),
+            'cancelled': orders.filter(status__in=('cancelled', 'rejected')).count(),
+            'customer_collections': str(lines.filter(entry__source='order', account__code__in=('1200', '1210'))
+                                        .aggregate(d=Sum('debit'))['d'] or D0),
+            'food_sales_to_restaurants': str(lines.filter(entry__source='order', account__code='2100').aggregate(c=Sum('credit'))['c'] or D0),
+            'univerin_markup_and_commission': str(cr('4100')), 'rider_allocation': str(dr('5100')),
+            'rider_pay_total': str(lines.filter(entry__source='order', account__code='2200').aggregate(c=Sum('credit'))['c'] or D0),
+            'delivery_subsidies': str(dr('5110')), 'discounts_univerin': str(dr('5200')),
+            'gateway_charges': str(dr('5300') + dr('5310')),
+            'gst_payable': str(cr('2400') + cr('2410') + cr('2420')), 'net_contribution': p['contribution'],
+            'operating_result': p['operating_result'],
+        }
+        restaurants = []
+        for r in (lines.filter(account__code='2100', party_type='restaurant', entry__source='order').values('party_id')
+                  .annotate(n=Sum('credit')).order_by('-n')[:50]):
+            from vendors.models import Vendor
+            v = Vendor.objects.filter(id=r['party_id']).only('shop_name', 'town').first()
+            count = lines.filter(account__code='2100', party_type='restaurant', party_id=r['party_id'], entry__source='order').count()
+            restaurants.append({'name': v.shop_name if v else r['party_id'], 'town': v.town if v else '', 'orders': count,
+                                'payable': str(r['n']), 'average': str((r['n'] / count).quantize(P)) if count else '0'})
+        riders = []
+        for r in (lines.filter(account__code='2200', party_type='rider').values('party_id')
+                  .annotate(n=Sum('credit')).order_by('-n')[:50]):
+            from users.models import User
+            u = User.objects.filter(id=r['party_id']).only('full_name').first()
+            mine = lines.filter(party_type='rider', party_id=r['party_id'])
+            riders.append({'name': u.full_name if u else r['party_id'],
+                           'deliveries': mine.filter(account__code='2200', entry__source='order').values('entry').distinct().count(),
+                           'allocation': str(mine.filter(account__code='5100').aggregate(d=Sum('debit'))['d'] or D0),
+                           'subsidy': str(mine.filter(account__code='5110').aggregate(d=Sum('debit'))['d'] or D0),
+                           'incentives': str(mine.filter(account__code='5120').aggregate(d=Sum('debit'))['d'] or D0),
+                           'total': str(r['n'])})
+        return Response({'from': start.isoformat(), 'to': end.isoformat(), 'cards': cards,
+                         'restaurants': restaurants, 'riders': riders})

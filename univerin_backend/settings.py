@@ -473,3 +473,7 @@ LEDGER_ENABLED = os.environ.get('LEDGER_ENABLED', 'False') == 'True'
 
 # Phase 3 (1 Jan 2027): when restaurants and riders are paid: T+1, T+2, weekly or manual (shown in Admin -> Ledger).
 SETTLEMENT_CYCLE = os.environ.get('SETTLEMENT_CYCLE', 'T+1')
+
+# Phase 5 (1 Jan 2027): how revenue is shown in the P&L until the CA decides: 'agent' (only UNIVERIN's
+# markup, commission and fees) or 'principal' (food shown gross, the restaurant's share as a cost).
+ACCOUNTING_POLICY = os.environ.get('ACCOUNTING_POLICY', 'agent')
