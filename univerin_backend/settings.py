@@ -455,3 +455,6 @@ SMART_PER_KM_FEE = os.environ.get('SMART_PER_KM_FEE', '10')         # up to 6 km
 SMART_FREE_FROM_8KM = os.environ.get('SMART_FREE_FROM_8KM', '499')
 SMART_FREE_FROM_10KM = os.environ.get('SMART_FREE_FROM_10KM', '799')
 SMART_PARTNER_MINIMUM = os.environ.get('SMART_PARTNER_MINIMUM', '25')
+
+# Founder, 1 Jan 2027: admin sign-in without the authenticator code, for now. Off unless ADMIN_2FA_OFF=True.
+ADMIN_2FA_OFF = os.environ.get('ADMIN_2FA_OFF', 'False') == 'True'

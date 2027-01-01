@@ -113,7 +113,8 @@ class LoginView(PublicView):
             audit(request, 'login_blocked_locked', actor=account, entity='admin', entity_id=account.id)
             return Response({'error': 'Account locked after too many wrong attempts. Try again in 15 minutes.'}, status=423)
 
-        if not account or not account.check_password(password) or not account.totp_confirmed:
+        code_off = getattr(settings, 'ADMIN_2FA_OFF', False)     # founder, 1 Jan 2027 (for now)
+        if not account or not account.check_password(password) or not (account.totp_confirmed or code_off):
             if account:
                 account.failed_logins += 1
                 if account.failed_logins >= MAX_FAILED_LOGINS:
@@ -128,6 +129,10 @@ class LoginView(PublicView):
             audit(request, 'login_blocked_suspended', actor=account, entity='admin', entity_id=account.id)
             return Response({'error': 'This admin account is suspended.'}, status=403)
 
+        if code_off:
+            # Founder, 1 Jan 2027: authenticator switched off for now (Railway ADMIN_2FA_OFF=True).
+            audit(request, 'login', actor=account, entity='admin', entity_id=account.id, reason='authenticator off')
+            return session_response(request, account)
         challenge = signing.dumps({'a': str(account.id), 'n': new_token(8)}, salt=SIGNER_SALT)
         return Response({'step': 'code', 'challenge': challenge})
 
