@@ -33,12 +33,18 @@ from io import BytesIO
 from datetime import datetime
 from decimal import Decimal
 
+# From the Certificate of Incorporation and the GST registration certificate (founder, 1 Jan 2027).
 UNIVERIN = {
     'name':    'Univerin Private Limited',
-    'address': '4/11, Sankarapuram, Govindampalli, Obulavaripalle - 516105, Andhra Pradesh',
+    # Principal place of business in the GST certificate: the operational address on bills.
+    'address': '4/11, Door No 3-34, Sankarapuram, Mangalampalli Road, near Ramalayam Temple, Govindampalli, '
+               'Obulavaripalle, Annamayya District, Andhra Pradesh - 516105',
+    # Registered office as per the Registrar of Companies (Certificate of Incorporation).
+    'registered_address': '5-31, Bommana Palli, Gundagallu, Madanapalle, Chittoor District, Andhra Pradesh - 517432',
+    'cin':     'U47910AP2025PTC120207',
     'gstin':   '37AADCU8846J1ZP',
     'pan':     'AADCU8846J',
-    'tan':     'HYDV12345A',
+    'tan':     'HYDU04484E',
     'email':   'contact@univerin.in',
     'phone':   '9000869619',
 }
@@ -449,7 +455,7 @@ def generate_commission_invoice(order):
     # Parties
     pd = [
         [p("<b>From (Univerin)</b>", bold=True), p("<b>To (Seller)</b>", bold=True)],
-        [p(f"Univerin Private Limited<br/>4/11, Sankarapuram, Govindampalli,<br/>Obulavaripalle - 516105, AP<br/>State: {PLATFORM_STATE} ({platform_sc})<br/>GSTIN: {PLATFORM_GSTIN}"),
+        [p(f"Univerin Private Limited<br/>Regd. office: 5-31, Bommana Palli, Gundagallu,<br/>Madanapalle - 517432, AP<br/>Place of business: 4/11, Sankarapuram,<br/>Govindampalli, Obulavaripalle - 516105, AP<br/>State: {PLATFORM_STATE} ({platform_sc})<br/>GSTIN: {PLATFORM_GSTIN}"),
          p(f"{vendor.shop_name}<br/>State: {vendor_state} ({vendor_sc})<br/>GSTIN: {sg}<br/>Category: {cat_display}")]
     ]
     pt = Table(pd, colWidths=[90*mm,90*mm])
@@ -563,7 +569,7 @@ def generate_settlement_statement(vendor, period_start, period_end):
     # Parties
     pd = [
         [p("<b>Settled by (Univerin)</b>",bold=True), p("<b>Settled to (Seller)</b>",bold=True)],
-        [p(f"Univerin Private Limited<br/>4/11, Sankarapuram, Govindampalli,<br/>Obulavaripalle - 516105, AP<br/>GSTIN: {PLATFORM_GSTIN}<br/>contact@univerin.in | Ph: 9000869619"),
+        [p(f"Univerin Private Limited<br/>Regd. office: 5-31, Bommana Palli, Gundagallu,<br/>Madanapalle - 517432, AP<br/>Place of business: 4/11, Sankarapuram,<br/>Govindampalli, Obulavaripalle - 516105, AP<br/>GSTIN: {PLATFORM_GSTIN}<br/>contact@univerin.in | Ph: 9000869619"),
          p(f"{vendor.shop_name}<br/>GSTIN: {sg}<br/>PAN: {sp}<br/>Category: {cat_display}<br/>Bank: {sb} | A/C: {sa}<br/>IFSC: {si}")]
     ]
     pt = Table(pd, colWidths=[90*mm,90*mm])
@@ -759,7 +765,7 @@ def generate_tcs_certificate(vendor, quarter_start, quarter_end, quarter_name):
 
     pd = [
         [p("<b>Collector (E-Commerce Operator)</b>",bold=True), p("<b>Collectee (Seller)</b>",bold=True)],
-        [p(f"Univerin Private Limited<br/>4/11, Sankarapuram, Govindampalli,<br/>Obulavaripalle - 516105, AP<br/>GSTIN: {PLATFORM_GSTIN}<br/>PAN: AADCU8846J<br/>TAN: HYDV12345A<br/>contact@univerin.in | Ph: 9000869619"),
+        [p(f"Univerin Private Limited<br/>Regd. office: 5-31, Bommana Palli, Gundagallu,<br/>Madanapalle - 517432, AP<br/>Place of business: 4/11, Sankarapuram,<br/>Govindampalli, Obulavaripalle - 516105, AP<br/>GSTIN: {PLATFORM_GSTIN}<br/>PAN: AADCU8846J<br/>TAN: HYDU04484E<br/>contact@univerin.in | Ph: 9000869619"),
          p(f"{vendor.shop_name}<br/>GSTIN: {sg}<br/>PAN: {sp}<br/>Category: {cat_display2}")]
     ]
     pt = Table(pd, colWidths=[90*mm,90*mm])
@@ -844,7 +850,7 @@ def generate_tcs_certificate(vendor, quarter_start, quarter_end, quarter_name):
         s.append(p("• "+n, color=GRAY, size=7))
     s.append(Spacer(1,3*mm))
     s.append(HRFlowable(width="100%",thickness=0.5,color=colors.HexColor("#e5e7eb")))
-    s.append(p(f"Univerin Private Limited | GSTIN: {PLATFORM_GSTIN} | PAN: AADCU8846J | TAN: HYDV12345A", color=GRAY, align="CENTER", size=7))
+    s.append(p(f"Univerin Private Limited | GSTIN: {PLATFORM_GSTIN} | PAN: AADCU8846J | TAN: HYDU04484E", color=GRAY, align="CENTER", size=7))
     s.append(p("Powering your local business.", bold=True, color=BLUE, align="CENTER"))
     doc.build(s)
     buf.seek(0)
@@ -1115,7 +1121,7 @@ def generate_platform_invoice(order):
     # Parties
     pd = [
         [p("<b>Billed by (Platform)</b>",bold=True), p("<b>Billed to (Buyer)</b>",bold=True)],
-        [p(f"Univerin Private Limited<br/>4/11, Sankarapuram, Govindampalli,<br/>Obulavaripalle - 516105, AP<br/>State: {PLATFORM_STATE} ({platform_sc})<br/>GSTIN: {PLATFORM_GSTIN}<br/>contact@univerin.in | Ph: 9000869619"),
+        [p(f"Univerin Private Limited<br/>Regd. office: 5-31, Bommana Palli, Gundagallu,<br/>Madanapalle - 517432, AP<br/>Place of business: 4/11, Sankarapuram,<br/>Govindampalli, Obulavaripalle - 516105, AP<br/>State: {PLATFORM_STATE} ({platform_sc})<br/>GSTIN: {PLATFORM_GSTIN}<br/>contact@univerin.in | Ph: 9000869619"),
          p(f"{bn}<br/>Ph: {buyer.phone_number}<br/>{order.delivery_address or 'N/A'}<br/>State: {buyer_state} ({buyer_sc})")]
     ]
     pt = Table(pd, colWidths=[90*mm,90*mm])

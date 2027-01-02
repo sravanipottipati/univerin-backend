@@ -90,7 +90,9 @@ def foot(s, notes):
                       f'Questions: {UNIVERIN["email"]} | {UNIVERIN["phone"]}']:
         s.append(p('- ' + n, size=7, color=GRAY))
     s.append(Spacer(1, 2 * mm))
-    s.append(p(f'{UNIVERIN["name"]} | GSTIN: {UNIVERIN["gstin"]} | {UNIVERIN["address"]}', size=7, color=GRAY, align='CENTER'))
+    s.append(p(f'{UNIVERIN["name"]} | GSTIN: {UNIVERIN["gstin"]} | CIN: {UNIVERIN["cin"]}', size=7, color=GRAY, align='CENTER'))
+    s.append(p(f'Registered office: {UNIVERIN["registered_address"]}', size=7, color=GRAY, align='CENTER'))
+    s.append(p(f'Place of business (GST): {UNIVERIN["address"]}', size=7, color=GRAY, align='CENTER'))
 
 
 def gst_rows(label, amount, rate, interstate):

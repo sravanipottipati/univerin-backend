@@ -45,7 +45,7 @@ def add_univerin_header(ws, title, subtitle=""):
     ws["A1"].alignment = Alignment(horizontal="center")
 
     ws.merge_cells("A2:H2")
-    ws["A2"] = "4/11, Sankarapuram, Govindampalli, Obulavaripalle - 516105, AP | GSTIN: 37AADCU8846J1ZP"
+    ws["A2"] = "Regd: 5-31, Bommana Palli, Madanapalle - 517432, AP | Business: 4/11, Sankarapuram, Govindampalli, Obulavaripalle - 516105, AP | GSTIN: 37AADCU8846J1ZP"
     ws["A2"].font = Font(size=9, color="6B7280")
     ws["A2"].alignment = Alignment(horizontal="center")
 
