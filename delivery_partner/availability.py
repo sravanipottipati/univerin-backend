@@ -83,9 +83,14 @@ def save_preferences(dp, data):
 def close_silent_sessions(now=None):
     """Partners whose app stopped sending location for 30 minutes are set offline
     (their phone is off or the app was closed). Returns how many."""
+    from django.conf import settings
     from .models import DeliveryPartner
+    # Founder, 2 Jan 2027: a partner stays Online until they switch Off. DP_NO_SIGNAL_MINUTES=0 = never drop.
+    minutes = int(getattr(settings, 'DP_NO_SIGNAL_MINUTES', NO_SIGNAL_MINUTES))
+    if minutes <= 0:
+        return 0
     now = now or timezone.now()
-    cutoff = now - timedelta(minutes=NO_SIGNAL_MINUTES)
+    cutoff = now - timedelta(minutes=minutes)
     from django.db.models import Q
     quiet = DeliveryPartner.objects.filter(is_online=True).filter(
         Q(location_updated_at__lt=cutoff) | Q(location_updated_at__isnull=True, updated_at__lt=cutoff))

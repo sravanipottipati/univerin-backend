@@ -53,6 +53,9 @@ class SessionTests(TestCase):
         self.dp.is_online = True
         self.dp.save()
         DeliveryPartner.objects.filter(pk=self.dp.pk).update(location_updated_at=timezone.now() - timedelta(minutes=45))
+        with override_settings(DP_NO_SIGNAL_MINUTES=0):           # founder, 2 Jan 2027: stay Online
+            self.assertEqual(close_silent_sessions(), 0)
+            self.assertTrue(DeliveryPartner.objects.get(pk=self.dp.pk).is_online)
         self.assertEqual(close_silent_sessions(), 1)
         self.assertEqual(OnlineSession.objects.get().ended_by, 'no_signal')
         self.assertFalse(DeliveryPartner.objects.get(pk=self.dp.pk).is_online)

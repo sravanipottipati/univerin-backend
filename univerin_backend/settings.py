@@ -477,3 +477,7 @@ SETTLEMENT_CYCLE = os.environ.get('SETTLEMENT_CYCLE', 'T+1')
 # Phase 5 (1 Jan 2027): how revenue is shown in the P&L until the CA decides: 'agent' (only UNIVERIN's
 # markup, commission and fees) or 'principal' (food shown gross, the restaurant's share as a cost).
 ACCOUNTING_POLICY = os.environ.get('ACCOUNTING_POLICY', 'agent')
+
+# Founder, 2 Jan 2027: set a partner Offline after this many minutes without location. 0 = never:
+# they stay Online until they switch Off (offers still go only to partners with a fresh location).
+DP_NO_SIGNAL_MINUTES = int(os.environ.get('DP_NO_SIGNAL_MINUTES', '30'))
